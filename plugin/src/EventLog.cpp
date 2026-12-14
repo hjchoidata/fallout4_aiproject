@@ -20,16 +20,7 @@ namespace EventLog
 
 		std::filesystem::path GetLogPath()
 		{
-			wchar_t* docs = nullptr;
-			const auto hr = REX::W32::SHGetKnownFolderPath(REX::W32::FOLDERID_Documents, REX::W32::KF_FLAG_DEFAULT, nullptr, &docs);
-			std::filesystem::path path;
-			if (hr >= 0 && docs) {
-				path = docs;
-			}
-			if (docs) {
-				REX::W32::CoTaskMemFree(docs);
-			}
-			return path / "My Games" / "Fallout4" / "F4SE" / "FalloutAICompanion_events.jsonl";
+			return GetF4SEDir() / "FalloutAICompanion_events.jsonl";
 		}
 
 		// JSON 문자열 안에 넣을 수 있게 따옴표·역슬래시·줄바꿈을 이스케이프한다
@@ -76,6 +67,20 @@ namespace EventLog
 				return std::format("{:%Y-%m-%d %H:%M:%S}", now);
 			}
 		}
+	}
+
+	std::filesystem::path GetF4SEDir()
+	{
+		wchar_t* docs = nullptr;
+		const auto hr = REX::W32::SHGetKnownFolderPath(REX::W32::FOLDERID_Documents, REX::W32::KF_FLAG_DEFAULT, nullptr, &docs);
+		std::filesystem::path path;
+		if (hr >= 0 && docs) {
+			path = docs;
+		}
+		if (docs) {
+			REX::W32::CoTaskMemFree(docs);
+		}
+		return path / "My Games" / "Fallout4" / "F4SE";
 	}
 
 	void Init()
