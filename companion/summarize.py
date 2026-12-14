@@ -71,6 +71,30 @@ def build_stats(events: list[dict]) -> dict:
     }
 
 
+RIFLE_WORDS = ("rifle", "소총", "carbine", "카빈")
+
+
+def build_notes(events: list[dict]) -> list[str]:
+    """LLM이 놓치기 쉬운 '눈에 띄는 점'을 파이썬이 미리 계산해 둔다."""
+    notes = []
+    kills = [e for e in events if e.get("type") == "kill"]
+    if kills:
+        weapons = Counter(e.get("weapon") or "(알 수 없음)" for e in kills)
+        top, top_n = weapons.most_common(1)[0]
+        notes.append(f"처치 {len(kills)}번 중 {top_n}번({round(top_n * 100 / len(kills))}%)을 {top}(으)로 했다.")
+        rifle_kills = sum(n for w, n in weapons.items() if any(r in w.lower() for r in RIFLE_WORDS))
+        place, place_n = Counter(e.get("location", "") for e in kills).most_common(1)[0]
+        notes.append(f"가장 많이 싸운 곳은 {place}다. (처치 {place_n}번)")
+        notes.append(
+            f"소총류 무기로 처치한 비율은 {round(rifle_kills * 100 / len(kills))}%다. "
+            "(프로필에는 소총을 좋아한다고 적혀 있다)"
+        )
+    for e in events:
+        if e.get("type") == "conversation":
+            notes.append(f"{e.get('location')}에서 {e.get('speaker')}와(과) 대화했다.")
+    return notes
+
+
 def format_stats(stats: dict) -> str:
     lines = []
     for key, value in stats.items():
@@ -91,6 +115,7 @@ SYSTEM_PROMPT = """너는 폴아웃4에서 플레이어와 함께 다니는 AI �
 규칙:
 - 기록과 프로필에 있는 사실만 쓴다. 없는 사건이나 숫자를 지어내지 않는다.
 - 프로필(본인 생각)과 실제 기록이 다르면, 그 차이를 짚어 준다.
+- 장소와 사람을 짝지을 때는 '기록에서 뽑은 사실'에 적힌 그대로 쓴다. 다른 장소로 옮기지 않는다.
 - 한국어로, 짧고 구체적으로 쓴다.
 """
 
@@ -99,6 +124,9 @@ USER_TEMPLATE = """## 플레이어 프로필 (본인이 직접 쓴 것)
 
 ## 플레이 기록 통계 (게임이 자동으로 남긴 것)
 {stats}
+
+## 기록에서 뽑은 사실 (이 문장들만 근거로 쓸 것)
+{notes}
 
 아래 형식 그대로 마크다운으로 써 줘.
 
@@ -109,11 +137,13 @@ USER_TEMPLATE = """## 플레이어 프로필 (본인이 직접 쓴 것)
 (기록에서 눈에 띄는 일 3가지, 장소 이름 포함)
 
 ### 동료가 꺼낼 만한 말
-(동료가 플레이어에게 자연스럽게 할 법한 짧은 대사 3개. 반말, 한 줄씩, 따옴표로 감싸기)
+(동료가 플레이어에게 할 법한 짧은 대사 3개. 반드시 반말. 한 줄씩, 따옴표로 감싸기.
+ 각 대사는 위 '기록에서 뽑은 사실' 중 하나에 근거해야 하고, 기록에 없는 상황(탄약 부족 등)은 만들지 않는다.
+ 예시 형식: "D.B. 공업고등학교 레이더들, 꽤 많았지? 그 Plasmid 성능 괜찮더라.")
 """
 
 
-def ask_ollama(model: str, system: str, user: str) -> str:
+def ask_ollama(model: str, system: str, user: str, think: bool) -> str:
     body = json.dumps({
         "model": model,
         "messages": [
@@ -121,8 +151,10 @@ def ask_ollama(model: str, system: str, user: str) -> str:
             {"role": "user", "content": user},
         ],
         "stream": False,
-        "think": False,  # Qwen3의 '생각하기' 모드를 꺼서 빠르게 답하게 한다
-        "options": {"temperature": 0.7},
+        # 요약은 게임 중 실시간이 아니라서 '생각하기'를 켜도 된다. 정확도가 올라간다.
+        # (실시간 동료 대화에서는 끌 예정)
+        "think": think,
+        "options": {"temperature": 0.3},
     }).encode("utf-8")
     req = urllib.request.Request(OLLAMA_URL, data=body, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=300) as resp:
@@ -140,6 +172,7 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="요약을 저장할 파일(.md)")
     parser.add_argument("--model", default="qwen3:8b", help="Ollama 모델 이름")
     parser.add_argument("--dry-run", action="store_true", help="LLM을 부르지 않고 통계와 프롬프트만 출력")
+    parser.add_argument("--no-think", action="store_true", help="생각하기 모드를 끄고 빠르게 답하게 함")
     args = parser.parse_args()
 
     if not args.events.exists():
@@ -158,15 +191,17 @@ def main() -> int:
     print(stats_text)
     print()
 
-    user_prompt = USER_TEMPLATE.format(profile=profile, stats=stats_text)
+    notes_text = "\n".join(f"- {n}" for n in build_notes(events)) or "- (없음)"
+    user_prompt = USER_TEMPLATE.format(profile=profile, stats=stats_text, notes=notes_text)
     if args.dry_run:
         print("=== LLM에 보낼 프롬프트 ===")
         print(user_prompt)
         return 0
 
-    print(f"{args.model}에게 요약을 부탁하는 중... (처음엔 모델을 불러오느라 30초 이상 걸릴 수 있어요)")
+    mode = "빠른 모드" if args.no_think else "생각하기 모드, 1~2분 걸릴 수 있어요"
+    print(f"{args.model}에게 요약을 부탁하는 중... ({mode})")
     try:
-        summary = ask_ollama(args.model, SYSTEM_PROMPT, user_prompt)
+        summary = ask_ollama(args.model, SYSTEM_PROMPT, user_prompt, think=not args.no_think)
     except urllib.error.URLError as e:
         print(f"Ollama에 연결하지 못했습니다: {e}")
         print("Ollama가 켜져 있는지, 'ollama list'에 모델이 있는지 확인하세요.")
