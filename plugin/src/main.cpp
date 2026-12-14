@@ -13,7 +13,7 @@ namespace
 		case F4SE::MessagingInterface::kNewGame:
 		case F4SE::MessagingInterface::kPostLoadGame:
 			REX::INFO("Save loaded or new game started");
-			// 한글 패치 폰트로 한글이 제대로 보이는지 테스트 (깨지면 영어로 되돌린다)
+			// 한글 패치 환경에서 UTF-8 한글이 정상 표시됨을 확인 (2026-12-14)
 			RE::SendHUDMessage::ShowHUDMessage("AI 동료: 준비 완료", "", true, false);
 			break;
 		default:
