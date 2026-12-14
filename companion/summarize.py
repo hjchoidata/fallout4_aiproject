@@ -45,6 +45,21 @@ def load_events(path: Path) -> list[dict]:
     return events
 
 
+def is_power_armor_frame(item: str) -> bool:
+    item = item.lower()
+    return ("파워 아머 프레임" in item) or ("power armor frame" in item)
+
+
+def count_power_armor(events: list[dict]) -> int:
+    """파워아머 탑승 횟수. 예전 버전 기록(파워아머 이벤트가 없던 때)은 프레임 착용으로 센다."""
+    n = sum(1 for e in events if e.get("type") == "power_armor_enter")
+    n += sum(
+        1 for e in events
+        if e.get("type") == "equip" and e.get("slot") == "armor" and is_power_armor_frame(e.get("item", ""))
+    )
+    return n
+
+
 def build_stats(events: list[dict]) -> dict:
     by_type = Counter(e.get("type", "") for e in events)
     kills = [e for e in events if e.get("type") == "kill"]
@@ -57,7 +72,7 @@ def build_stats(events: list[dict]) -> dict:
         "처치 수": len(kills),
         "처치에 쓴 무기": Counter(e.get("weapon") or "(알 수 없음)" for e in kills).most_common(5),
         "많이 처치한 대상": Counter(e.get("target", "") for e in kills).most_common(8),
-        "전투가 많았던 장소": Counter(e.get("location", "") for e in kills).most_common(5),
+        "처치가 많았던 장소": Counter(e.get("location", "") for e in kills).most_common(5),
         "대화한 사람": [f"{e.get('speaker')} ({e.get('location')})" for e in convs][-10:],
         "들어 본 무기": Counter(e.get("item", "") for e in equips if e.get("slot") == "weapon").most_common(8),
         "입어 본 방어구": [
@@ -66,7 +81,7 @@ def build_stats(events: list[dict]) -> dict:
                 if e.get("slot") == "armor" and e.get("item") not in IGNORED_ITEMS
             ).most_common(8)
         ],
-        "파워아머 탑승 횟수": by_type.get("power_armor_enter", 0),
+        "파워아머 탑승 횟수": count_power_armor(events),
         "플레이어 사망 횟수": by_type.get("player_death", 0),
     }
 
@@ -84,11 +99,13 @@ def build_notes(events: list[dict]) -> list[str]:
         notes.append(f"처치 {len(kills)}번 중 {top_n}번({round(top_n * 100 / len(kills))}%)을 {top}(으)로 했다.")
         rifle_kills = sum(n for w, n in weapons.items() if any(r in w.lower() for r in RIFLE_WORDS))
         place, place_n = Counter(e.get("location", "") for e in kills).most_common(1)[0]
-        notes.append(f"가장 많이 싸운 곳은 {place}다. (처치 {place_n}번)")
+        notes.append(f"가장 많이 처치한 곳은 {place}다. ({place_n}명 처치. 전투 횟수가 아니라 처치한 적의 수)")
         notes.append(
             f"소총류 무기로 처치한 비율은 {round(rifle_kills * 100 / len(kills))}%다. "
             "(프로필에는 소총을 좋아한다고 적혀 있다)"
         )
+    pa = count_power_armor(events)
+    notes.append(f"파워아머를 {pa}번 탔다." if pa else "이번 기록에서는 파워아머를 타지 않았다.")
     for e in events:
         if e.get("type") == "conversation":
             notes.append(f"{e.get('location')}에서 {e.get('speaker')}와(과) 대화했다.")
@@ -118,6 +135,8 @@ SYSTEM_PROMPT = """너는 폴아웃4에서 플레이어와 함께 다니는 AI �
 - 장소와 사람을 짝지을 때는 '기록에서 뽑은 사실'에 적힌 그대로 쓴다. 다른 장소로 옮기지 않는다.
 - 숫자는 기록에 적힌 의미 그대로 쓴다. '처치 18번'을 '전투 18번'으로, 특정 대상의 처치 수를 무기 사용 수로 바꾸지 않는다.
 - 대화 내용은 기록되지 않는다. 누구와 대화했다는 사실만 쓰고, 무슨 얘기를 했는지(정보 수집 등)는 추측하지 않는다.
+- 한두 번의 사건으로 성격이나 취향을 단정하지 않는다. (예: 한 번 대화했다고 "정보 수집에 관심이 많다"고 하지 않는다)
+- 진영·성격 같은 취향은 프로필을 근거로 쓰고, 기록은 행동(무기, 장소, 처치, 대화 상대)에 대해서만 근거로 쓴다.
 - 한국어로, 짧고 구체적으로 쓴다.
 """
 
