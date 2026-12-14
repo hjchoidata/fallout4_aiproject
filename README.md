@@ -1,0 +1,62 @@
+# Fallout 4 AI Companion
+
+Fallout 4에 로컬 LLM을 연결해서, 대화하고 함께 움직이는 AI 동료(NPC)를 직접 만드는 개인 프로젝트입니다.
+
+## 왜 만드나요
+
+- 시중의 AI NPC 모드(Mantella 등)는 게임 업데이트 때마다 호환성이 깨지는 경우가 많습니다.
+- 지금 쓰는 모드 구성을 유지한 채, 최신 런타임(1.11.240)에서 돌아가는 AI 동료를 직접 만들어 봅니다.
+- 클라우드 API 대신 내 PC의 로컬 LLM을 써서, 비용 없이 오프라인으로 동작하게 하는 것이 목표입니다.
+
+## 전체 구조
+
+```
+[Fallout 4]
+   └─ F4SE 플러그인 (C++, CommonLibF4)
+        │  플레이어 입력, 주변 상황(위치·전투 상태 등)을 밖으로 전달
+        │  받은 답을 자막/알림, NPC 행동으로 실행
+        ▼
+   로컬 소켓 (HTTP / WebSocket)
+        ▲
+        │
+[Python 에이전트]
+   ├─ Ollama 로컬 LLM (7~14B 양자화 모델)
+   ├─ 동료 캐릭터 설정 (시스템 프롬프트)
+   ├─ 대화 기억 (SQLite / 벡터 DB)
+   └─ 도구 호출 → "따라와 / 기다려 / 거래" 같은 게임 명령
+```
+
+- 텍스트 기반으로 만듭니다. 음성 인식·음성 합성은 넣지 않습니다.
+- 처음에는 단축키로 여는 외부 입력 창에서 타이핑하고, 답만 게임 안에 표시합니다.
+
+## 개발 환경
+
+| 항목 | 버전 / 내용 |
+| --- | --- |
+| 게임 | Fallout 4 1.11.240.0 (Steam) |
+| 스크립트 확장 | F4SE 0.7.9 |
+| 주소 DB | Address Library for F4SE Plugins (1.11.240) |
+| 플러그인 라이브러리 | CommonLibF4 (Dear-Modding-FO4 포크) |
+| 빌드 도구 | XMake 3.0+, MSVC (Build Tools for Visual Studio, C++23) |
+| 편집기 | VS Code |
+| LLM 런타임 | Ollama |
+| PC | Ryzen 7, RAM 32GB, RTX 5070 Ti Laptop (VRAM 12GB) |
+
+## 개발 단계
+
+- [x] 0-1. F4SE 0.7.9 + Address Library 설치, 게임 안에서 동작 확인
+- [ ] 0-2. 개발 도구 설치 (Build Tools, Git, XMake)
+- [ ] 1. Hello World F4SE 플러그인: 게임 시작 시 로그 남기고 화면에 알림 띄우기
+- [ ] 2. 게임 ↔ Python 연결 (로컬 소켓)
+- [ ] 3. 외부 입력 창 + 게임 안 자막/알림 출력
+- [ ] 4. AI 두뇌: Ollama + 캐릭터 설정 + 대화 기억
+- [ ] 5. 행동: LLM 도구 호출로 게임 명령 실행
+
+자세한 진행 기록은 [docs/devlog.md](docs/devlog.md)에 있습니다.
+
+## 참고
+
+- [F4SE](https://f4se.silverlock.org/)
+- [Address Library for F4SE Plugins](https://www.nexusmods.com/fallout4/mods/47327)
+- [CommonLibF4 (Dear-Modding-FO4)](https://github.com/Dear-Modding-FO4/CommonLibF4)
+- [Mantella](https://github.com/art-from-the-machine/Mantella) — 기존 AI NPC 모드, 구조 참고용
