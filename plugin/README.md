@@ -1,11 +1,32 @@
 # FalloutAICompanion F4SE 플러그인
 
-Fallout 4 1.11.240 + F4SE 0.7.9용 플러그인입니다. 지금은 1단계(Hello World) 상태입니다.
+Fallout 4 1.11.240 + F4SE 0.7.9용 플러그인입니다. 지금은 1-2단계(게임 사건 기록기) 상태입니다.
 
-## 하는 일 (1단계)
+## 하는 일
 
 - 게임이 켜지면 로그 파일에 런타임·F4SE 버전을 기록
-- 새 게임을 시작하거나 세이브를 불러오면 화면 왼쪽 위에 `AI Companion: ready` 알림 표시
+- 새 게임을 시작하거나 세이브를 불러오면 화면 왼쪽 위에 `AI 동료: 기록 시작` 알림 표시
+- 플레이 중 일어난 일을 `문서\My Games\Fallout4\F4SE\FalloutAICompanion_events.jsonl`에 한 줄씩 기록
+
+## 기록하는 사건 (1-2단계)
+
+| type | 언제 | 남기는 내용 |
+| --- | --- | --- |
+| `session_start` | 새 게임 / 세이브 로드 | `kind` (new_game / load_game) |
+| `kill` | 플레이어가 누군가를 처치 | `target`, `weapon`(마지막으로 든 무기), `location` |
+| `player_death` | 플레이어가 죽음 | `killer`, `location` |
+| `equip` / `unequip` | 플레이어가 무기·방어구 착용/해제 | `slot` (weapon / armor), `item` |
+| `dialogue` | 플레이어가 아닌 누군가가 말함 (같은 상대는 60초에 한 번) | `speaker`, `location` |
+
+예시:
+
+```json
+{"time":"2026-12-14 22:40:12","type":"equip","slot":"armor","item":"만달로리안 투구"}
+{"time":"2026-12-14 22:41:03","type":"kill","target":"레이더","weapon":"전투 소총","location":"렉싱턴"}
+```
+
+- `weapon`은 세이브를 불러온 뒤 무기를 한 번이라도 바꿔 들어야 채워집니다.
+- `dialogue`는 주변 NPC끼리 하는 말도 잡힐 수 있습니다. 실제로 써 보고 필터를 조정할 예정입니다.
 
 ## 처음 받을 때
 
