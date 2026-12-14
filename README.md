@@ -56,6 +56,7 @@ Fallout 4에 로컬 LLM을 연결해서, 대화하고 함께 움직이는 AI 동
 - [ ] 5. 행동: LLM 도구 호출로 게임 명령 실행
 
 자세한 진행 기록은 [docs/devlog.md](docs/devlog.md)에 있습니다.
+설치한 도구(Build Tools, XMake, Git, F4SE 등)가 각각 무슨 역할인지는 [docs/tools.md](docs/tools.md)에 정리해 두었습니다.
 
 ## 참고
 
