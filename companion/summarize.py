@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -167,13 +168,39 @@ USER_TEMPLATE = """## 플레이어 프로필 (본인이 직접 쓴 것)
 """
 
 
-def ask_ollama(model: str, system: str, user: str, think: bool) -> str:
+def check_summary(summary: str, events: list[dict]) -> list[str]:
+    """모델의 답을 코드로 검사해서, 규칙을 어긴 부분을 문장으로 돌려준다. 빈 목록이면 통과."""
+    problems = []
+
+    # 1) 한글 바로 뒤에 영어가 붙은 단어 (예: "플라zmid"). "Plasmid로"처럼 영어 뒤 조사는 정상.
+    for word in sorted(set(re.findall(r"\S*[가-힣][A-Za-z]\S*", summary))):
+        problems.append(f"'{word}'는 이름이 한글과 영어로 섞였다. 기록에 적힌 철자 그대로 다시 써라.")
+
+    # 2) 대화 내용 추측
+    for phrase in ("정보를 수집", "정보 수집", "정보를 얻"):
+        if phrase in summary:
+            problems.append(f"'{phrase}' — 대화 내용은 기록되지 않는다. 누구와 어디서 대화했는지만 써라.")
+
+    # 3) 처치 수를 전투 수로 바꿔 쓴 경우
+    if re.search(r"\d+\s*(번|회)의?\s*전투", summary):
+        problems.append("숫자는 '처치한 적의 수'다. 'N번의 전투'라고 쓰지 말고 'N명 처치'로 써라.")
+
+    # 4) 반말이 아닌 대사 (대사 줄만 검사)
+    for line in summary.splitlines():
+        line = line.strip()
+        if line.startswith('"') and re.search(r"(요|니다|세요)[.?!]?\"?$", line):
+            problems.append(f"대사 {line} 가 존댓말이다. 반말로 바꿔라.")
+
+    return problems
+
+
+def ask_ollama(model: str, system: str, user: str, think: bool, history: list[dict] | None = None) -> str:
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    if history:
+        messages += history
     body = json.dumps({
         "model": model,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ],
+        "messages": messages,
         "stream": False,
         # 요약은 게임 중 실시간이 아니라서 '생각하기'를 켜도 된다. 정확도가 올라간다.
         # (실시간 동료 대화에서는 끌 예정)
@@ -226,6 +253,24 @@ def main() -> int:
     print(f"{args.model}에게 요약을 부탁하는 중... ({mode})")
     try:
         summary = ask_ollama(args.model, SYSTEM_PROMPT, user_prompt, think=not args.no_think)
+
+        # 코드로 검사하고, 어긴 규칙이 있으면 한 번만 고쳐 달라고 다시 부탁한다
+        problems = check_summary(summary, events)
+        if problems:
+            print("=== 첫 답에서 발견한 문제 ===")
+            for p in problems:
+                print(f"- {p}")
+            print("고쳐 달라고 다시 부탁하는 중...")
+            feedback = "네 답에서 다음 문제가 발견됐다. 같은 형식으로 전체를 다시 써라.\n" + "\n".join(f"- {p}" for p in problems)
+            summary = ask_ollama(
+                args.model, SYSTEM_PROMPT, user_prompt, think=not args.no_think,
+                history=[{"role": "assistant", "content": summary}, {"role": "user", "content": feedback}],
+            )
+            left = check_summary(summary, events)
+            if left:
+                print("=== 다시 써도 남은 문제 (참고) ===")
+                for p in left:
+                    print(f"- {p}")
     except urllib.error.URLError as e:
         print(f"Ollama에 연결하지 못했습니다: {e}")
         print("Ollama가 켜져 있는지, 'ollama list'에 모델이 있는지 확인하세요.")
