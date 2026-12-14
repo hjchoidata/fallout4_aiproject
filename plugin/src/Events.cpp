@@ -124,8 +124,10 @@ namespace Events
 			}
 		};
 
-		// 대화: 플레이어가 아닌 누군가가 대사를 시작할 때 기록.
-		// 같은 상대의 연속 대사는 60초에 한 번만 남겨서 기록이 넘치지 않게 한다.
+		// 대화: 플레이어가 NPC와 실제로 대화 중일 때(대화 메뉴가 열려 있을 때)만 기록.
+		// - 라디오 방송·신호(사람이 아닌 화자)는 제외
+		// - 전투 중 외침, 개 짖는 소리 같은 혼잣말(bark)은 대화 메뉴가 닫혀 있으므로 제외
+		// - 같은 상대와의 연속 대사는 60초에 한 번만 남긴다
 		class TopicSink final : public RE::BSTEventSink<RE::TESTopicInfoEvent>
 		{
 		public:
@@ -137,6 +139,17 @@ namespace Events
 
 				auto* speaker = a_event.speakerRef.get();
 				if (!speaker || speaker->IsPlayerRef()) {
+					return RE::BSEventNotifyControl::kContinue;
+				}
+
+				// 사람(액터)만: 라디오 송신기 같은 물체는 kACHR가 아니다
+				if (!speaker->Is(RE::ENUM_FORM_ID::kACHR)) {
+					return RE::BSEventNotifyControl::kContinue;
+				}
+
+				// 실제 대화 중일 때만
+				const auto* ui = RE::UI::GetSingleton();
+				if (!ui || !ui->GetMenuOpen<RE::DialogueMenu>()) {
 					return RE::BSEventNotifyControl::kContinue;
 				}
 
@@ -155,7 +168,7 @@ namespace Events
 					last = now;
 				}
 
-				EventLog::Write("dialogue", {
+				EventLog::Write("conversation", {
 					{ "speaker", name },
 					{ "location", PlayerLocation() },
 				});
