@@ -17,6 +17,7 @@ namespace
 		case F4SE::MessagingInterface::kNewGame:
 		case F4SE::MessagingInterface::kPostLoadGame:
 			REX::INFO("Save loaded or new game started");
+			Events::OnSessionStart();
 			EventLog::Write("session_start", {
 				{ "kind", a_msg->type == F4SE::MessagingInterface::kNewGame ? "new_game" : "load_game" },
 			});

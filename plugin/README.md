@@ -16,6 +16,7 @@ Fallout 4 1.11.240 + F4SE 0.7.9용 플러그인입니다. 지금은 1-2단계(�
 | `kill` | 플레이어가 누군가를 처치 | `target`, `weapon`(마지막으로 든 무기), `location` |
 | `player_death` | 플레이어가 죽음 | `killer`, `location` |
 | `equip` / `unequip` | 플레이어가 무기·방어구 착용/해제 | `slot` (weapon / armor), `item` |
+| `power_armor_enter` / `power_armor_exit` | 파워아머 탑승 / 하차 (직후 3초간 방어구 기록은 생략) | `location` |
 | `conversation` | 플레이어가 NPC와 대화 중 (대화 메뉴가 열린 상태, 같은 상대는 60초에 한 번) | `speaker`, `location` |
 
 예시:

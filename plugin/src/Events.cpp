@@ -36,6 +36,44 @@ namespace Events
 			return std::string(RE::TESFullName::GetFullName(*a_form));
 		}
 
+		// 파워아머 타고 내릴 때는 옷·아머 조각 착용/해제가 한꺼번에 10줄 넘게 쏟아진다.
+		// 그래서 파워아머 상태 변화를 한 줄(power_armor_enter / exit)로 남기고,
+		// 그 직후 몇 초 동안의 방어구 기록은 건너뛴다.
+		bool                                  g_lastInPowerArmor = false;
+		bool                                  g_powerArmorKnown = false;
+		std::chrono::steady_clock::time_point g_suppressArmorUntil{};
+
+		std::string PlayerLocation();
+
+		// 반환값: 지금 방어구 기록을 건너뛰어야 하면 true
+		bool CheckPowerArmor()
+		{
+			const bool inPA = RE::PowerArmor::PlayerInPowerArmor();
+			const auto now = std::chrono::steady_clock::now();
+
+			bool changed = false;
+			{
+				const std::lock_guard lock(g_stateLock);
+				if (!g_powerArmorKnown) {
+					g_lastInPowerArmor = inPA;
+					g_powerArmorKnown = true;
+				} else if (inPA != g_lastInPowerArmor) {
+					g_lastInPowerArmor = inPA;
+					g_suppressArmorUntil = now + std::chrono::seconds(3);
+					changed = true;
+				}
+			}
+
+			if (changed) {
+				EventLog::Write(inPA ? "power_armor_enter" : "power_armor_exit", {
+					{ "location", PlayerLocation() },
+				});
+			}
+
+			const std::lock_guard lock(g_stateLock);
+			return now < g_suppressArmorUntil;
+		}
+
 		std::string PlayerLocation()
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();
@@ -108,6 +146,11 @@ namespace Events
 					slot = "armor";
 				} else {
 					return RE::BSEventNotifyControl::kContinue;  // 음식·약 등은 기록하지 않음
+				}
+
+				// 파워아머 상태가 바뀌었는지 먼저 확인하고, 바뀐 직후라면 방어구 기록은 건너뛴다
+				if (CheckPowerArmor() && slot == "armor") {
+					return RE::BSEventNotifyControl::kContinue;
 				}
 
 				const auto name = NameOf(form);
@@ -184,6 +227,13 @@ namespace Events
 		EquipSink g_equipSink;
 		TopicSink g_topicSink;
 		bool      g_registered = false;
+	}
+
+	void OnSessionStart()
+	{
+		const std::lock_guard lock(g_stateLock);
+		g_powerArmorKnown = false;
+		g_lastWeapon.clear();
 	}
 
 	void Register()
