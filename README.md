@@ -89,6 +89,7 @@ Fallout 4는 Bethesda Game Studios가 2015년에 낸 오픈월드 롤플레잉 �
 - [ ] 6. 전용 동료 NPC + 만남 퀘스트 (Creation Kit)
 
 자세한 진행 기록은 [docs/devlog.md](docs/devlog.md)에 있습니다.
+AI가 플레이어를 이해하는 과정에서 한 실수와 고친 과정은 [docs/ai-journal.md](docs/ai-journal.md)(AI 시행착오 일지)에 따로 정리했습니다.
 설치한 도구(Build Tools, XMake, Git, F4SE 등)가 각각 무슨 역할인지는 [docs/tools.md](docs/tools.md)에 정리해 두었습니다.
 
 ## 참고
