@@ -77,7 +77,14 @@
 - BodySlide는 AI 기능이 다 돌아간 뒤 외형 욕심이 생기면 검토.
 - 순서: AI 기능 개발이 먼저, 전용 NPC 제작은 그다음. 개발 중 테스트는 임시 NPC로 한다.
 
+### 1단계 완료: Hello World 플러그인 게임에서 동작
+
+- Windows에서 `xmake build` 성공 (MSVC 자동 감지, spdlog 자동 설치).
+  - CommonLibF4 내부의 `warning C4244`는 라이브러리 쪽 경고라 무시.
+  - 결과물은 `plugin\build\windows\x64\release\FalloutAICompanion.dll` (기본 모드가 release).
+- DLL을 `Data\F4SE\Plugins`에 넣고 `f4se_loader.exe`로 실행 → 세이브 로드 시 화면에 `AI Companion: ready` 표시 확인.
+- 처음으로 직접 만든 코드가 Fallout 4 안에서 돌아감.
+
 ### 다음 할 일
 
-- [ ] `xmake build`로 빌드 → DLL을 `Data\F4SE\Plugins`에 넣고 게임에서 알림 확인
 - [ ] 게임 사건 기록기: 대화·처치·절도 등을 파일로 남기기
