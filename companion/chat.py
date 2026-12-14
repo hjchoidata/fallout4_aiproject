@@ -1,0 +1,268 @@
+"""
+AI 동료와 채팅하는 작은 창.
+
+- 창에 한글로 입력하면, 플레이어 프로필·플레이 요약·최근 기록을 바탕으로 Qwen이 동료로서 답한다.
+- 답은 창에도 보이고, 게임 화면 왼쪽 위에도 알림으로 뜬다.
+  (플러그인이 문서\\My Games\\Fallout4\\F4SE\\FalloutAICompanion_say.txt 를 읽어서 띄움)
+
+사용법 (PowerShell, 저장소 폴더에서):
+    python companion\\chat.py
+    python companion\\chat.py --model nemotron-3-nano:4b
+
+게임은 '창 모드(테두리 없음)'로 두면 이 창을 게임 위에 띄워 놓고 쓰기 편하다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import threading
+import time
+import tkinter as tk
+import urllib.error
+import urllib.request
+from collections import Counter
+from pathlib import Path
+
+REPO_DIR = Path(__file__).resolve().parent.parent
+F4SE_DIR = Path.home() / "Documents" / "My Games" / "Fallout4" / "F4SE"
+EVENTS_FILE = F4SE_DIR / "FalloutAICompanion_events.jsonl"
+SUMMARY_FILE = F4SE_DIR / "FalloutAICompanion_summary.md"
+SAY_FILE = F4SE_DIR / "FalloutAICompanion_say.txt"
+CHAT_LOG = F4SE_DIR / "FalloutAICompanion_chat.jsonl"
+PROFILE_FILE = REPO_DIR / "companion" / "player_profile.md"
+PERSONA_FILE = REPO_DIR / "companion" / "persona.md"
+OLLAMA_URL = "http://localhost:11434/api/chat"
+
+HUD_LINE_MAX = 40  # 게임 화면 알림 한 줄에 넣을 최대 글자 수
+HISTORY_TURNS = 8  # 대화 기억: 최근 몇 번의 주고받기를 모델에게 다시 보여 줄지
+
+
+def read_text(path: Path, fallback: str = "") -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return fallback
+
+
+def describe_event(e: dict) -> str | None:
+    t = e.get("type")
+    time_ = e.get("time", "")[11:16]
+    if t == "kill":
+        weapon = f" ({e['weapon']})" if e.get("weapon") else ""
+        return f"{time_} {e.get('location')}에서 {e.get('target')} 처치{weapon}"
+    if t == "player_death":
+        return f"{time_} {e.get('location')}에서 플레이어가 {e.get('killer')}에게 쓰러짐"
+    if t == "conversation":
+        return f"{time_} {e.get('location')}에서 {e.get('speaker')}와 대화"
+    if t == "equip" and e.get("slot") == "weapon":
+        return f"{time_} {e.get('item')}을(를) 듦"
+    if t == "power_armor_enter":
+        return f"{time_} {e.get('location')}에서 파워아머 탑승"
+    if t == "power_armor_exit":
+        return f"{time_} 파워아머에서 내림"
+    return None
+
+
+def recent_events_text(limit: int = 25) -> str:
+    """최근 기록을 사람이 읽는 문장으로. 무기 교체가 연속으로 많으면 마지막 것만 남긴다."""
+    try:
+        lines = EVENTS_FILE.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return "(아직 기록 없음)"
+
+    described: list[str] = []
+    for line in lines[-300:]:
+        try:
+            e = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        text = describe_event(e)
+        if not text:
+            continue
+        if described and "을(를) 듦" in text and "을(를) 듦" in described[-1]:
+            described[-1] = text  # 무기 휠을 돌린 연속 교체는 하나로
+        else:
+            described.append(text)
+
+    if not described:
+        return "(아직 기록 없음)"
+
+    # 같은 장소의 같은 대상 처치가 많으면 묶어서 보여 준다
+    tail = described[-limit:]
+    counts = Counter(re.sub(r"^\d\d:\d\d ", "", t) for t in tail)
+    out, seen = [], set()
+    for t in tail:
+        key = re.sub(r"^\d\d:\d\d ", "", t)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(f"- {t}" + (f" ×{counts[key]}" if counts[key] > 1 else ""))
+    return "\n".join(out)
+
+
+def build_system_prompt() -> str:
+    persona = read_text(PERSONA_FILE, "(설정 없음)")
+    profile = read_text(PROFILE_FILE, "(프로필 없음)")
+    summary = read_text(SUMMARY_FILE, "(아직 요약 없음. companion\\summarize.py를 실행하면 생긴다)")
+    return f"""너는 폴아웃4 세계(커먼웰스)에서 플레이어와 함께 다니는 동료다. 아래 캐릭터 설정대로 말한다.
+
+{persona}
+
+## 함께 다니는 플레이어에 대해 아는 것
+{profile}
+
+## 지금까지의 플레이 요약
+{summary}
+
+## 최근에 플레이어가 한 일 (게임 기록)
+{recent_events_text()}
+
+## 대화 규칙
+- 너는 게임 속 인물이다. AI, 모델, 프롬프트, 기록 파일 같은 말은 하지 않는다.
+- 반말로, 1~3문장으로 짧게 말한다. 높임말을 섞지 않는다.
+- 위의 기록과 프로필에 있는 사실만 '기억'으로 말한다. 기록에 없는 일을 함께 겪은 것처럼 지어내지 않는다.
+- 모르는 건 모른다고 하거나 되묻는다.
+- 무기·장소·사람 이름은 기록에 적힌 철자 그대로 쓴다.
+"""
+
+
+def ask_ollama(model: str, messages: list[dict]) -> str:
+    body = json.dumps({
+        "model": model,
+        "messages": messages,
+        "stream": False,
+        "think": False,  # 실시간 대화라서 '생각하기'를 끄고 빠르게
+        "options": {"temperature": 0.7},
+    }).encode("utf-8")
+    req = urllib.request.Request(OLLAMA_URL, data=body, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return data["message"]["content"].strip()
+
+
+def split_for_hud(text: str, max_len: int = HUD_LINE_MAX) -> list[str]:
+    """화면 알림에 맞게 문장 단위로 자르고, 그래도 길면 띄어쓰기 기준으로 자른다."""
+    text = re.sub(r"\s+", " ", text).strip()
+    sentences = re.split(r"(?<=[^A-Z][.!?…])\s+", text)  # "D.B." 같은 약어에서는 자르지 않음
+    lines: list[str] = []
+    for sentence in sentences:
+        while len(sentence) > max_len:
+            cut = sentence.rfind(" ", 0, max_len)
+            cut = cut if cut > 0 else max_len
+            lines.append(sentence[:cut].strip())
+            sentence = sentence[cut:].strip()
+        if sentence:
+            lines.append(sentence)
+    return lines
+
+
+def send_to_game(lines: list[str], speaker: str) -> None:
+    """플러그인이 읽을 파일을 쓴다. 반쯤 쓴 파일을 읽지 않도록 임시 파일에 쓴 뒤 이름을 바꾼다."""
+    F4SE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = SAY_FILE.with_suffix(".tmp")
+    content = "\n".join(f"{speaker}: {line}" if i == 0 else line for i, line in enumerate(lines))
+    tmp.write_text(content + "\n", encoding="utf-8")
+    os.replace(tmp, SAY_FILE)
+
+
+def append_chat_log(role: str, text: str) -> None:
+    try:
+        with CHAT_LOG.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "role": role, "text": text}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+class ChatWindow:
+    def __init__(self, model: str, speaker: str):
+        self.model = model
+        self.speaker = speaker
+        self.history: list[dict] = []
+        self.busy = False
+
+        self.root = tk.Tk()
+        self.root.title("AI 동료")
+        self.root.geometry("420x360")
+        self.root.attributes("-topmost", True)  # 게임 위에 떠 있게
+
+        self.log = tk.Text(self.root, wrap="word", state="disabled", font=("맑은 고딕", 10))
+        self.log.pack(fill="both", expand=True, padx=6, pady=(6, 0))
+
+        bottom = tk.Frame(self.root)
+        bottom.pack(fill="x", padx=6, pady=6)
+        self.entry = tk.Entry(bottom, font=("맑은 고딕", 11))
+        self.entry.pack(side="left", fill="x", expand=True)
+        self.entry.bind("<Return>", self.on_send)
+        tk.Button(bottom, text="보내기", command=self.on_send).pack(side="left", padx=(6, 0))
+
+        self.write("시스템", f"모델: {model}. 말을 걸어 보세요. (Enter로 보내기)")
+        self.entry.focus_set()
+
+    def write(self, who: str, text: str) -> None:
+        self.log.configure(state="normal")
+        self.log.insert("end", f"{who}: {text}\n\n")
+        self.log.configure(state="disabled")
+        self.log.see("end")
+
+    def on_send(self, _event=None) -> None:
+        text = self.entry.get().strip()
+        if not text or self.busy:
+            return
+        self.entry.delete(0, "end")
+        self.write("나", text)
+        append_chat_log("player", text)
+        self.busy = True
+        self.write("시스템", "생각하는 중...")
+        threading.Thread(target=self.reply, args=(text,), daemon=True).start()
+
+    def reply(self, text: str) -> None:
+        started = time.time()
+        try:
+            # 매번 시스템 프롬프트를 새로 만든다 → 방금 게임에서 한 일도 반영된다
+            messages = [{"role": "system", "content": build_system_prompt()}]
+            messages += self.history[-HISTORY_TURNS * 2:]
+            messages.append({"role": "user", "content": text})
+            answer = ask_ollama(self.model, messages)
+        except (urllib.error.URLError, TimeoutError) as e:
+            self.root.after(0, self.write, "시스템", f"Ollama에 연결하지 못했어요: {e}")
+            self.busy = False
+            return
+
+        self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": answer}]
+        append_chat_log("companion", answer)
+        try:
+            send_to_game(split_for_hud(answer), self.speaker)
+        except OSError as e:
+            self.root.after(0, self.write, "시스템", f"게임으로 보내지 못했어요: {e}")
+
+        elapsed = time.time() - started
+        self.root.after(0, self.write, self.speaker, f"{answer}  ({elapsed:.1f}초)")
+        self.busy = False
+
+    def run(self) -> None:
+        self.root.mainloop()
+
+
+def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description="AI 동료와 채팅하는 창")
+    parser.add_argument("--model", default="qwen3:8b", help="Ollama 모델 이름")
+    parser.add_argument("--name", default="동료", help="게임 화면에 표시할 동료 이름")
+    parser.add_argument("--print-prompt", action="store_true", help="창을 열지 않고 시스템 프롬프트만 출력")
+    args = parser.parse_args()
+
+    if args.print_prompt:
+        print(build_system_prompt())
+        return 0
+
+    ChatWindow(args.model, args.name).run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

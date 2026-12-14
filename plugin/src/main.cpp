@@ -1,6 +1,7 @@
 #include <F4SE/F4SE.h>
 #include <RE/Fallout.h>
 
+#include "Bridge.h"
 #include "EventLog.h"
 #include "Events.h"
 
@@ -13,6 +14,7 @@ namespace
 		case F4SE::MessagingInterface::kGameDataReady:
 			REX::INFO("Game data ready");
 			Events::Register();
+			Bridge::Start();
 			break;
 		case F4SE::MessagingInterface::kNewGame:
 		case F4SE::MessagingInterface::kPostLoadGame:

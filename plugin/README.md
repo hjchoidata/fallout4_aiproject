@@ -8,6 +8,13 @@ Fallout 4 1.11.240 + F4SE 0.7.9용 플러그인입니다. 지금은 1-2단계(�
 - 새 게임을 시작하거나 세이브를 불러오면 화면 왼쪽 위에 `AI 동료: 기록 시작` 알림 표시
 - 플레이 중 일어난 일을 `문서\My Games\Fallout4\F4SE\FalloutAICompanion_events.jsonl`에 한 줄씩 기록
 
+## 동료의 말 띄우기 (2단계)
+
+- 플러그인이 `문서\My Games\Fallout4\F4SE\FalloutAICompanion_say.txt`를 0.3초마다 확인합니다.
+- 파일이 생기면 한 줄씩 게임 화면 왼쪽 위 알림으로 띄우고, 파일을 지웁니다. (줄 사이에 읽을 시간을 둠)
+- 띄운 말은 기록 파일에 `companion_said`로 남습니다.
+- 이 파일은 `companion/chat.py`가 씁니다.
+
 ## 기록하는 사건 (1-2단계)
 
 | type | 언제 | 남기는 내용 |

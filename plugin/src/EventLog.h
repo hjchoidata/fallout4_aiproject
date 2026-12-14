@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -7,6 +8,9 @@
 
 namespace EventLog
 {
+	// 문서\My Games\Fallout4\F4SE 폴더 경로
+	std::filesystem::path GetF4SEDir();
+
 	// 기록 파일을 연다: 문서\My Games\Fallout4\F4SE\FalloutAICompanion_events.jsonl
 	void Init();
 
