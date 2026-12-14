@@ -29,7 +29,7 @@ xmake build
 ```
 
 - 처음 빌드할 때는 XMake가 필요한 라이브러리(spdlog 등)를 받느라 시간이 걸립니다. 설치 여부를 물으면 `y`를 누릅니다.
-- 빌드 결과 `FalloutAICompanion.dll`은 `plugin\build\windows\x64\releasedbg\` 안에 생깁니다.
+- 빌드 결과 `FalloutAICompanion.dll`은 `plugin\build\windows\x64\release\` 안에 생깁니다.
 
 ## 게임에 넣기
 
