@@ -16,7 +16,7 @@ Fallout 4 1.11.240 + F4SE 0.7.9용 플러그인입니다. 지금은 1-2단계(�
 | `kill` | 플레이어가 누군가를 처치 | `target`, `weapon`(마지막으로 든 무기), `location` |
 | `player_death` | 플레이어가 죽음 | `killer`, `location` |
 | `equip` / `unequip` | 플레이어가 무기·방어구 착용/해제 | `slot` (weapon / armor), `item` |
-| `dialogue` | 플레이어가 아닌 누군가가 말함 (같은 상대는 60초에 한 번) | `speaker`, `location` |
+| `conversation` | 플레이어가 NPC와 대화 중 (대화 메뉴가 열린 상태, 같은 상대는 60초에 한 번) | `speaker`, `location` |
 
 예시:
 
@@ -26,7 +26,7 @@ Fallout 4 1.11.240 + F4SE 0.7.9용 플러그인입니다. 지금은 1-2단계(�
 ```
 
 - `weapon`은 세이브를 불러온 뒤 무기를 한 번이라도 바꿔 들어야 채워집니다.
-- `dialogue`는 주변 NPC끼리 하는 말도 잡힐 수 있습니다. 실제로 써 보고 필터를 조정할 예정입니다.
+- 라디오 방송, 전투 중 외침, 동물 소리는 기록하지 않습니다.
 
 ## 처음 받을 때
 
