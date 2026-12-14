@@ -49,7 +49,8 @@ Fallout 4에 로컬 LLM을 연결해서, 대화하고 함께 움직이는 AI 동
 - [x] 0-1. F4SE 0.7.9 + Address Library 설치, 게임 안에서 동작 확인
 - [x] 0-2. 개발 도구 설치 (Build Tools, Git, XMake)
 - [x] 1. Hello World F4SE 플러그인: 게임 시작 시 로그 남기고 화면에 알림 띄우기 ([plugin/](plugin/))
-- [ ] 1-2. 게임 사건 기록기: 처치·장비·대화를 파일로 기록 (플레이 스타일 학습의 기반) — 코드 작성됨, 게임 테스트 대기
+- [x] 1-2. 게임 사건 기록기: 처치·장비·대화·파워아머를 파일로 기록 (플레이 스타일 학습의 기반)
+- [ ] 1-3. 플레이 기록 요약: Python + Ollama(Qwen3 8B)로 플레이어 성향 요약 ([companion/summarize.py](companion/summarize.py))
 - [ ] 2. 게임 ↔ Python 연결 (로컬 소켓)
 - [ ] 3. 외부 입력 창 + 게임 안 자막/알림 출력
 - [ ] 4. AI 두뇌: Ollama + 캐릭터 설정 + 대화 기억
