@@ -13,8 +13,8 @@ namespace
 		case F4SE::MessagingInterface::kNewGame:
 		case F4SE::MessagingInterface::kPostLoadGame:
 			REX::INFO("Save loaded or new game started");
-			// 게임 기본 폰트가 한글을 못 그릴 수 있어서 화면 알림은 영어로 둔다
-			RE::SendHUDMessage::ShowHUDMessage("AI Companion: ready", "", true, false);
+			// 한글 패치 폰트로 한글이 제대로 보이는지 테스트 (깨지면 영어로 되돌린다)
+			RE::SendHUDMessage::ShowHUDMessage("AI 동료: 준비 완료", "", true, false);
 			break;
 		default:
 			break;
