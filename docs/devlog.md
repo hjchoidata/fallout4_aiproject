@@ -52,8 +52,19 @@
 
 이에 따라 Hello World 다음 단계로 **게임 사건 기록기(LLM 없이 로그만 남기는 플러그인)**를 먼저 만든다.
 
+### 개발 도구 설치 완료
+
+- Build Tools for Visual Studio, Git, XMake 설치. PowerShell에서 `git --version`, `xmake --version` 정상 출력 확인.
+
+### Hello World 플러그인 코드 작성
+
+- `plugin/` 폴더에 XMake 프로젝트를 만들고, CommonLibF4(Dear-Modding-FO4 포크)를 서브모듈로 추가.
+- 플러그인 이름: `FalloutAICompanion`
+- 동작: 로드 시 런타임·F4SE 버전을 로그에 남기고, 세이브 로드/새 게임 시 화면에 `AI Companion: ready` 알림.
+- 화면 알림은 게임 기본 폰트가 한글을 못 그릴 수 있어서 영어로 둠.
+- 아직 Windows에서 빌드·게임 테스트 전.
+
 ### 다음 할 일
 
-- [ ] Build Tools, Git, XMake 설치 후 `git --version`, `xmake --version` 확인
-- [ ] Hello World F4SE 플러그인 만들기
+- [ ] `xmake build`로 빌드 → DLL을 `Data\F4SE\Plugins`에 넣고 게임에서 알림 확인
 - [ ] 게임 사건 기록기: 대화·처치·절도 등을 파일로 남기기

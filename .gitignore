@@ -1,0 +1,6 @@
+.xmake/
+build/
+vsxmake*/
+compile_commands.json
+.cache/
+.vscode/
