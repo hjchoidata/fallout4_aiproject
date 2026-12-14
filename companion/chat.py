@@ -186,14 +186,18 @@ class ChatWindow:
 
         self.root = tk.Tk()
         self.root.title("AI 동료")
-        self.root.geometry("420x360")
+        self.root.geometry("480x420")
+        self.root.minsize(320, 240)
         self.root.attributes("-topmost", True)  # 게임 위에 떠 있게
 
-        self.log = tk.Text(self.root, wrap="word", state="disabled", font=("맑은 고딕", 10))
-        self.log.pack(fill="both", expand=True, padx=6, pady=(6, 0))
-
+        # 입력칸을 먼저 아래쪽에 붙인다. (대화 기록 칸을 먼저 넣으면, 화면 배율이 큰 노트북에서
+        # 기록 칸이 창을 다 차지해서 입력칸이 밀려나 안 보인다)
         bottom = tk.Frame(self.root)
-        bottom.pack(fill="x", padx=6, pady=6)
+        bottom.pack(side="bottom", fill="x", padx=6, pady=6)
+
+        self.log = tk.Text(self.root, wrap="word", state="disabled", font=("맑은 고딕", 10), height=8)
+        self.log.pack(side="top", fill="both", expand=True, padx=6, pady=(6, 0))
+
         self.entry = tk.Entry(bottom, font=("맑은 고딕", 11))
         self.entry.pack(side="left", fill="x", expand=True)
         self.entry.bind("<Return>", self.on_send)
@@ -247,7 +251,19 @@ class ChatWindow:
         self.root.mainloop()
 
 
+def enable_sharp_text() -> None:
+    """윈도우 화면 배율(125%, 150% 등)에서 글자가 흐리거나 창 크기가 어긋나지 않게 한다."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        pass
+
+
 def main() -> int:
+    enable_sharp_text()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="AI 동료와 채팅하는 창")
