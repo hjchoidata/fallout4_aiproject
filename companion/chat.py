@@ -137,15 +137,37 @@ def build_system_prompt(knowledge_text: str = "") -> str:
 - 플레이어에 대해 물으면 위 기록과 프로필로 답한다.
 - 폴아웃 세계의 사실(아이템, 세력, 장소, 생물)은 '관련된 폴아웃 세계 지식'과 어긋나게 말하지 않는다. 거기 없는 내용은 단정하지 말고, 잘 모르겠다고 하거나 네 생각이라고 밝힌다.
 - 캐릭터 설정의 문장을 그대로 읽지 말고, 그 사람이 실제로 말하듯 자연스럽게 바꿔 말한다.
+- 플레이어가 선택지를 여러 개 내놓으면 하나를 고르고 이유를 말한다. 캐릭터의 성격과 맞지 않는 선택지(예: 무고한 사람을 해치거나 빼앗기)가 있으면 그것에도 한마디 반응한다.
+- 어색한 표현이나 뜻이 불분명한 단어를 만들지 말고, 평범한 한국어 구어체로 말한다.
 """
 
 
-def ask_ollama(model: str, messages: list[dict]) -> str:
+THINK_MIN_CHARS = 45  # 이보다 긴 말(선택지, 가정 질문 등)에는 잠깐 생각하게 한다
+THINK_WORDS = ("만약", "라면", "다면", "되면", "하면", "중에", "어느 쪽", "어떤 게 나아", "등등", "선택")
+
+
+def needs_thinking(text: str) -> bool:
+    """짧은 인사나 사실 질문은 바로 답하고, 길거나 가정·선택이 들어간 말에만 '생각하기'를 켠다."""
+    return len(text) >= THINK_MIN_CHARS or any(w in text for w in THINK_WORDS)
+
+
+def warm_up(model: str) -> None:
+    """채팅 창을 열 때 모델을 미리 그래픽카드에 올려 둔다. 첫 대답이 10초 넘게 걸리는 것을 막는다."""
+    body = json.dumps({"model": model, "prompt": "", "keep_alive": "30m"}).encode("utf-8")
+    req = urllib.request.Request("http://localhost:11434/api/generate", data=body, headers={"Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(req, timeout=120).read()
+    except (urllib.error.URLError, TimeoutError):
+        pass
+
+
+def ask_ollama(model: str, messages: list[dict], think: bool = False) -> str:
     body = json.dumps({
         "model": model,
         "messages": messages,
         "stream": False,
-        "think": False,  # 실시간 대화라서 '생각하기'를 끄고 빠르게
+        "think": think,
+        "keep_alive": "30m",  # 대화 중에는 모델을 내리지 않는다
         "options": {"temperature": 0.7},
     }).encode("utf-8")
     req = urllib.request.Request(OLLAMA_URL, data=body, headers={"Content-Type": "application/json"})
@@ -216,6 +238,7 @@ class ChatWindow:
         tk.Button(bottom, text="보내기", command=self.on_send).pack(side="left", padx=(6, 0))
 
         self.write("시스템", f"모델: {model}. 말을 걸어 보세요. (Enter로 보내기)")
+        threading.Thread(target=warm_up, args=(model,), daemon=True).start()
         self.entry.focus_set()
 
     def write(self, who: str, text: str) -> None:
@@ -250,7 +273,8 @@ class ChatWindow:
             messages = [{"role": "system", "content": build_system_prompt(knowledge_text)}]
             messages += self.history[-HISTORY_TURNS * 2:]
             messages.append({"role": "user", "content": text})
-            answer = ask_ollama(self.model, messages)
+            think = needs_thinking(text)
+            answer = ask_ollama(self.model, messages, think=think)
         except (urllib.error.URLError, TimeoutError) as e:
             self.root.after(0, self.write, "시스템", f"Ollama에 연결하지 못했어요: {e}")
             self.busy = False
@@ -264,7 +288,8 @@ class ChatWindow:
             self.root.after(0, self.write, "시스템", f"게임으로 보내지 못했어요: {e}")
 
         elapsed = time.time() - started
-        self.root.after(0, self.write, self.speaker, f"{answer}  ({elapsed:.1f}초)")
+        mode = ", 생각하기" if think else ""
+        self.root.after(0, self.write, self.speaker, f"{answer}  ({elapsed:.1f}초{mode})")
         self.busy = False
 
     def run(self) -> None:
