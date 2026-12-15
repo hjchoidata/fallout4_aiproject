@@ -20,8 +20,10 @@ import os
 import re
 import sys
 import threading
+import subprocess
 import time
 import tkinter as tk
+import unicodedata
 import urllib.error
 import urllib.request
 from collections import Counter
@@ -271,7 +273,7 @@ class ChatWindow:
         self.talk_level = tk.StringVar(value=talk_level)
         tk.OptionMenu(top, self.talk_level, *TALK_LEVELS.keys()).pack(side="left")
 
-        self.write("시스템", f"모델: {model}. 말을 걸어 보세요. (Enter로 보내기)")
+        self.write("시스템", f"모델: {model} / 코드 버전: {code_version()}\n말을 걸어 보세요. (Enter로 보내기, /도움 으로 명령어 보기)")
         threading.Thread(target=warm_up, args=(model,), daemon=True).start()
 
         # 게임 기록을 지켜보다가, 말할 만한 순간이 오면 동료가 먼저 말한다
@@ -297,11 +299,25 @@ class ChatWindow:
             return
         self.entry.delete(0, "end")
 
-        # 기억 관리 명령
-        if text == "/기억":
+        # 기억 관리 명령. 한글 입력기에서 들어온 글자를 표준 형태로 맞추고, 전각 빗금(／)도 받아 준다
+        text = unicodedata.normalize("NFC", text).replace("／", "/")
+        if text.startswith("/"):
+            self.handle_command(text)
+            return
+
+        self.write("나", text)
+        append_chat_log("player", text)
+        self.busy = True
+        self.write("시스템", "생각하는 중...")
+        threading.Thread(target=self.reply, args=(text,), daemon=True).start()
+
+    def handle_command(self, text: str) -> None:
+        """'/'로 시작하는 말은 동료에게 보내지 않고 명령으로 처리한다."""
+        text = re.sub(r"\s+", " ", text).strip()
+        if text in ("/기억", "/기억 목록"):
             self.write("시스템", "동료가 기억하는 것:\n" + self.memory.as_list())
             return
-        m = re.fullmatch(r"/잊어\s+(\d+)", text)
+        m = re.fullmatch(r"/잊어 ?(\d+)", text)
         if m:
             removed = self.memory.remove(int(m.group(1)))
             if removed:
@@ -310,12 +326,7 @@ class ChatWindow:
             else:
                 self.write("시스템", f"{m.group(1)}번 기억은 없어요. /기억 으로 번호를 확인하세요.")
             return
-
-        self.write("나", text)
-        append_chat_log("player", text)
-        self.busy = True
-        self.write("시스템", "생각하는 중...")
-        threading.Thread(target=self.reply, args=(text,), daemon=True).start()
+        self.write("시스템", "명령어: /기억 (기억 목록), /잊어 번호 (그 기억 지우기), /도움 (이 안내)")
 
     def speak_first(self, situation: Situation) -> None:
         """게임에서 일어난 일을 보고 동료가 먼저 한마디 한다."""
@@ -339,11 +350,12 @@ class ChatWindow:
             try:
                 answer = ask_ollama(self.model, messages, think=False)
                 # 최근 말과 너무 비슷하면 한 번 다시 시킨다 (코드 검사 → 피드백 → 재생성)
+                answer = clean_foreign(answer)
                 similar = next((r for r in recent if too_similar(answer, r)), None)
                 if similar:
                     messages += [{"role": "assistant", "content": answer},
                                  {"role": "user", "content": f"방금 말은 네가 전에 한 말('{similar}')과 너무 비슷하다. 다른 내용과 다른 문장 틀로 다시 한마디 해라."}]
-                    answer = ask_ollama(self.model, messages, think=False)
+                    answer = clean_foreign(ask_ollama(self.model, messages, think=False))
             except (urllib.error.URLError, TimeoutError):
                 return
 
@@ -403,7 +415,7 @@ class ChatWindow:
             messages += self.history[-HISTORY_TURNS * 2:]
             messages.append({"role": "user", "content": text})
             think = needs_thinking(text)
-            answer = ask_ollama(self.model, messages, think=think)
+            answer = clean_foreign(ask_ollama(self.model, messages, think=think))
         except (urllib.error.URLError, TimeoutError) as e:
             self.root.after(0, self.write, "시스템", f"Ollama에 연결하지 못했어요: {e}")
             self.busy = False
@@ -423,6 +435,23 @@ class ChatWindow:
 
     def run(self) -> None:
         self.root.mainloop()
+
+
+def code_version() -> str:
+    """지금 실행 중인 코드가 어느 버전(커밋)인지. git pull을 했는지 확인할 때 쓴다."""
+    try:
+        out = subprocess.run(["git", "-C", str(REPO_DIR), "log", "-1", "--format=%h %cd", "--date=format:%m-%d %H:%M"],
+                             capture_output=True, text=True, timeout=5)
+        return out.stdout.strip() or "알 수 없음"
+    except (OSError, subprocess.SubprocessError):
+        return "알 수 없음"
+
+
+FOREIGN_SCRIPT = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff]")  # 한자·일본 글자 (Qwen이 가끔 섞어 씀)
+
+
+def clean_foreign(text: str) -> str:
+    return FOREIGN_SCRIPT.sub("", text).replace(" ?", "?").strip()
 
 
 def enable_sharp_text() -> None:
