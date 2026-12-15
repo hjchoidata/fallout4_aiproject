@@ -28,6 +28,7 @@ from collections import Counter
 from pathlib import Path
 
 from knowledge import Knowledge
+from memory import Memory, extract, should_extract
 from proactive import TALK_LEVELS, EventWatcher, Situation, run_forever
 
 REPO_DIR = Path(__file__).resolve().parent.parent
@@ -36,6 +37,7 @@ EVENTS_FILE = F4SE_DIR / "FalloutAICompanion_events.jsonl"
 SUMMARY_FILE = F4SE_DIR / "FalloutAICompanion_summary.md"
 SAY_FILE = F4SE_DIR / "FalloutAICompanion_say.txt"
 CHAT_LOG = F4SE_DIR / "FalloutAICompanion_chat.jsonl"
+MEMORY_FILE = F4SE_DIR / "FalloutAICompanion_memory.json"
 PROFILE_FILE = REPO_DIR / "companion" / "player_profile.md"
 PERSONA_FILE = REPO_DIR / "companion" / "persona.md"
 OLLAMA_URL = "http://localhost:11434/api/chat"
@@ -107,7 +109,7 @@ def recent_events_text(limit: int = 25) -> str:
     return "\n".join(out)
 
 
-def build_system_prompt(knowledge_text: str = "") -> str:
+def build_system_prompt(knowledge_text: str = "", memory_text: str = "") -> str:
     persona = read_text(PERSONA_FILE, "(설정 없음)")
     profile = read_text(PROFILE_FILE, "(프로필 없음)")
     summary = read_text(SUMMARY_FILE, "(아직 요약 없음. companion\\summarize.py를 실행하면 생긴다)")
@@ -118,6 +120,9 @@ def build_system_prompt(knowledge_text: str = "") -> str:
 ## 함께 다니는 플레이어에 대해 아는 것
 (아래는 전부 **플레이어** 이야기다. 너 자신의 장비·취향·경험이 아니다.)
 {profile}
+
+## 대화하면서 알게 된 플레이어에 대한 것 (위 프로필과 다르면 이쪽이 최신이니 이쪽을 따른다)
+{memory_text or "(아직 없음)"}
 
 ## 지금까지 플레이어의 플레이 요약
 {summary}
@@ -232,6 +237,7 @@ def append_chat_log(role: str, text: str) -> None:
 class ChatWindow:
     def __init__(self, model: str, speaker: str, show_knowledge: bool = True, talk_level: str = "보통"):
         self.knowledge = Knowledge()
+        self.memory = Memory(MEMORY_FILE)
         self.show_knowledge = show_knowledge
         self.model = model
         self.speaker = speaker
@@ -290,6 +296,21 @@ class ChatWindow:
         if not text or self.busy:
             return
         self.entry.delete(0, "end")
+
+        # 기억 관리 명령
+        if text == "/기억":
+            self.write("시스템", "동료가 기억하는 것:\n" + self.memory.as_list())
+            return
+        m = re.fullmatch(r"/잊어\s+(\d+)", text)
+        if m:
+            removed = self.memory.remove(int(m.group(1)))
+            if removed:
+                self.memory.save()
+                self.write("시스템", f"잊었어요: {removed.text}")
+            else:
+                self.write("시스템", f"{m.group(1)}번 기억은 없어요. /기억 으로 번호를 확인하세요.")
+            return
+
         self.write("나", text)
         append_chat_log("player", text)
         self.busy = True
@@ -312,7 +333,7 @@ class ChatWindow:
                 "- 아래는 네가 최근에 한 말이다. 같은 문장 틀(예: '○○로 N명 처치했구나')이나 같은 질문(예: 탄약)을 반복하지 말고 다른 각도로 말한다.\n"
                 f"{recent_text}"
             )
-            messages = [{"role": "system", "content": build_system_prompt(knowledge_text)}]
+            messages = [{"role": "system", "content": build_system_prompt(knowledge_text, self.memory.as_prompt())}]
             messages += self.history[-HISTORY_TURNS * 2:]
             messages.append({"role": "user", "content": prompt})
             try:
@@ -343,6 +364,28 @@ class ChatWindow:
     def reply(self, text: str) -> None:
         with self.llm_lock:
             self._reply(text)
+        # 대답이 끝난 뒤, 이번 말에서 기억할 게 있는지 조용히 정리한다
+        if should_extract(text):
+            last_companion = self.recent_companion_lines(2)
+            before = last_companion[0] if len(last_companion) == 2 else ""
+            threading.Thread(target=self.remember, args=(text, before), daemon=True).start()
+
+    def remember(self, player_text: str, companion_text: str) -> None:
+        with self.llm_lock:
+            try:
+                adds, removes, _raw = extract(self.model, self.memory, player_text, companion_text)
+            except Exception:
+                return
+        if not adds and not removes:
+            return
+        for fid in removes:
+            old = self.memory.remove(fid)
+            if old:
+                self.root.after(0, self.write, "시스템", f"기억 수정: '{old.text}'는 지웠어요")
+        for text in adds:
+            fact = self.memory.add(text, player_text)
+            self.root.after(0, self.write, "시스템", f"기억함({fact.id}): {text}")
+        self.memory.save()
 
     def _reply(self, text: str) -> None:
         started = time.time()
@@ -356,7 +399,7 @@ class ChatWindow:
                 self.root.after(0, self.write, "시스템", f"참고한 지식: {titles}")
 
             # 매번 시스템 프롬프트를 새로 만든다 → 방금 게임에서 한 일도 반영된다
-            messages = [{"role": "system", "content": build_system_prompt(knowledge_text)}]
+            messages = [{"role": "system", "content": build_system_prompt(knowledge_text, self.memory.as_prompt())}]
             messages += self.history[-HISTORY_TURNS * 2:]
             messages.append({"role": "user", "content": text})
             think = needs_thinking(text)
