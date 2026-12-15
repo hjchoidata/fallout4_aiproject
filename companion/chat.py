@@ -27,6 +27,8 @@ import urllib.request
 from collections import Counter
 from pathlib import Path
 
+from knowledge import Knowledge
+
 REPO_DIR = Path(__file__).resolve().parent.parent
 F4SE_DIR = Path.home() / "Documents" / "My Games" / "Fallout4" / "F4SE"
 EVENTS_FILE = F4SE_DIR / "FalloutAICompanion_events.jsonl"
@@ -104,7 +106,7 @@ def recent_events_text(limit: int = 25) -> str:
     return "\n".join(out)
 
 
-def build_system_prompt() -> str:
+def build_system_prompt(knowledge_text: str = "") -> str:
     persona = read_text(PERSONA_FILE, "(설정 없음)")
     profile = read_text(PROFILE_FILE, "(프로필 없음)")
     summary = read_text(SUMMARY_FILE, "(아직 요약 없음. companion\\summarize.py를 실행하면 생긴다)")
@@ -122,6 +124,9 @@ def build_system_prompt() -> str:
 ## 최근에 플레이어가 한 일 (게임 기록, 전부 플레이어의 행동)
 {recent_events_text()}
 
+## 지금 대화와 관련된 폴아웃 세계 지식
+{knowledge_text or "(이번 말과 관련해 따로 찾은 지식 없음)"}
+
 ## 대화 규칙
 - 너는 게임 속 인물이다. AI, 모델, 프롬프트, 기록 파일 같은 말은 하지 않는다.
 - 반말로, 1~3문장으로 짧게 말한다. 높임말을 섞지 않는다.
@@ -130,6 +135,8 @@ def build_system_prompt() -> str:
 - 무기·장소·사람 이름은 기록에 적힌 철자 그대로 쓴다.
 - '너'(동료 자신)에 대해 물으면 캐릭터 설정의 '자기 장비와 취향'으로 답한다. 플레이어의 무기나 파워아머를 네 것처럼 말하지 않는다.
 - 플레이어에 대해 물으면 위 기록과 프로필로 답한다.
+- 폴아웃 세계의 사실(아이템, 세력, 장소, 생물)은 '관련된 폴아웃 세계 지식'과 어긋나게 말하지 않는다. 거기 없는 내용은 단정하지 말고, 잘 모르겠다고 하거나 네 생각이라고 밝힌다.
+- 캐릭터 설정의 문장을 그대로 읽지 말고, 그 사람이 실제로 말하듯 자연스럽게 바꿔 말한다.
 """
 
 
@@ -181,7 +188,9 @@ def append_chat_log(role: str, text: str) -> None:
 
 
 class ChatWindow:
-    def __init__(self, model: str, speaker: str):
+    def __init__(self, model: str, speaker: str, show_knowledge: bool = True):
+        self.knowledge = Knowledge()
+        self.show_knowledge = show_knowledge
         self.model = model
         self.speaker = speaker
         self.history: list[dict] = []
@@ -229,8 +238,16 @@ class ChatWindow:
     def reply(self, text: str) -> None:
         started = time.time()
         try:
+            # 이번 말과 관련된 세계관 지식을 찾는다. 직전 동료의 말도 같이 넣어 "그거 말이야" 같은 이어지는 질문도 잡는다
+            last_reply = self.history[-1]["content"] if self.history else ""
+            hits = self.knowledge.search(f"{text} {last_reply}")
+            knowledge_text = "\n\n".join(f"### {e.title}\n{e.body}" for _, e in hits)
+            if self.show_knowledge and hits:
+                titles = ", ".join(e.title for _, e in hits)
+                self.root.after(0, self.write, "시스템", f"참고한 지식: {titles}")
+
             # 매번 시스템 프롬프트를 새로 만든다 → 방금 게임에서 한 일도 반영된다
-            messages = [{"role": "system", "content": build_system_prompt()}]
+            messages = [{"role": "system", "content": build_system_prompt(knowledge_text)}]
             messages += self.history[-HISTORY_TURNS * 2:]
             messages.append({"role": "user", "content": text})
             answer = ask_ollama(self.model, messages)
@@ -240,7 +257,7 @@ class ChatWindow:
             return
 
         self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": answer}]
-        append_chat_log("companion", answer)
+        append_chat_log("companion", answer + (f"  [지식: {', '.join(e.title for _, e in hits)}]" if hits else ""))
         try:
             send_to_game(split_for_hud(answer), self.speaker)
         except OSError as e:
@@ -272,14 +289,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="AI 동료와 채팅하는 창")
     parser.add_argument("--model", default="qwen3:8b", help="Ollama 모델 이름")
     parser.add_argument("--name", default="동료", help="게임 화면에 표시할 동료 이름")
-    parser.add_argument("--print-prompt", action="store_true", help="창을 열지 않고 시스템 프롬프트만 출력")
+    parser.add_argument("--print-prompt", metavar="질문", nargs="?", const="", default=None,
+                        help="창을 열지 않고 시스템 프롬프트만 출력 (질문을 주면 그에 맞는 지식도 넣어서)")
+    parser.add_argument("--hide-knowledge", action="store_true", help="채팅 창에 '참고한 지식' 줄을 표시하지 않음")
     args = parser.parse_args()
 
-    if args.print_prompt:
-        print(build_system_prompt())
+    if args.print_prompt is not None:
+        print(build_system_prompt(Knowledge().context_for(args.print_prompt) if args.print_prompt else ""))
         return 0
 
-    ChatWindow(args.model, args.name).run()
+    ChatWindow(args.model, args.name, show_knowledge=not args.hide_knowledge).run()
     return 0
 
 
