@@ -27,13 +27,13 @@ TALK_LEVELS: dict[str, float | None] = {"끄기": None, "조용": 2.0, "보통":
 
 BASE_GLOBAL_COOLDOWN = 90  # 어떤 종류든 먼저 말한 뒤 최소 이만큼(초)은 쉰다
 BASE_TYPE_COOLDOWN = {      # 같은 종류는 이만큼(초) 쉰다
-    "fight_over": 120,
+    "fight_over": 300,
     "new_place": 60,
     "new_weapon": 30,
     "power_armor": 600,
     "met_someone": 300,
 }
-FIGHT_MIN_KILLS = 4        # 이만큼 처치해야 '전투'로 본다
+FIGHT_MIN_KILLS = 6        # 이만큼 처치해야 '전투'로 본다 (전설적인 적이 있으면 숫자와 상관없이)
 FIGHT_QUIET_SECONDS = 40   # 마지막 처치 후 이만큼 조용하면 전투가 끝난 것으로 본다 (교전 중 잠깐 쉬는 틈은 같은 전투로)
 WEAPON_SETTLE_SECONDS = 20  # 새 무기를 이만큼 계속 들고 있어야 말한다 (무기 휠 돌리기 무시)
 DEFER_SECONDS = 90          # 쉬는 시간이라 바로 못 한 말은 이 시간 안에 기회가 오면 한다
@@ -175,7 +175,8 @@ class EventWatcher:
         # 전투가 끝났는지 (마지막 처치 후 조용해졌는지)
         if self.fight and now - self.fight.last_time >= FIGHT_QUIET_SECONDS:
             fight, self.fight = self.fight, None
-            if len(fight.kills) >= FIGHT_MIN_KILLS:
+            legendary_in = any("전설" in k.get("target", "") or "legendary" in k.get("target", "").lower() for k in fight.kills)
+            if len(fight.kills) >= FIGHT_MIN_KILLS or legendary_in:
                 targets = Counter(k.get("target", "") for k in fight.kills)
                 weapons = Counter(k.get("weapon", "") for k in fight.kills if k.get("weapon"))
                 legendary = [k.get("target") for k in fight.kills if "전설" in k.get("target", "") or "legendary" in k.get("target", "").lower()]
