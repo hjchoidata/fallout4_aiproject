@@ -140,11 +140,16 @@ def build_system_prompt(knowledge_text: str = "") -> str:
 - 캐릭터 설정의 문장을 그대로 읽지 말고, 그 사람이 실제로 말하듯 자연스럽게 바꿔 말한다.
 - 플레이어가 선택지를 여러 개 내놓으면 하나를 고르고 이유를 말한다. 캐릭터의 성격과 맞지 않는 선택지(예: 무고한 사람을 해치거나 빼앗기)가 있으면 그것에도 한마디 반응한다.
 - 어색한 표현이나 뜻이 불분명한 단어를 만들지 말고, 평범한 한국어 구어체로 말한다.
+- 퀘스트 정답, 비밀번호, 퍼즐 답, 정확한 위치처럼 구체적인 정답은 '관련된 폴아웃 세계 지식'에 있을 때만 말한다. 없으면 모른다고 솔직히 말한다. 지어낸 숫자나 답을 말하지 않는다.
+- 줄 수 없는 도움을 약속하지 않는다. ("다른 방법을 알려줄게"라고 하고 아무것도 안 알려 주지 않는다)
+- 플레이어가 이미 답한 질문(예: 탄약이 넉넉하다)을 다시 묻지 않는다. 같은 질문이나 같은 문장 틀을 반복하지 않는다.
 """
 
 
 THINK_MIN_CHARS = 45  # 이보다 긴 말(선택지, 가정 질문 등)에는 잠깐 생각하게 한다
-THINK_WORDS = ("만약", "라면", "다면", "되면", "하면", "중에", "어느 쪽", "어떤 게 나아", "등등", "선택")
+THINK_WORDS = ("만약", "라면", "다면", "되면", "하면", "중에", "어느 쪽", "어떤 게 나아", "등등", "선택",
+               # 부정·이유가 들어간 말은 생각 없이 답하면 뜻을 거꾸로 알아듣기 쉽다 (일지 #11)
+               "안 ", "안타", "안해", "못 ", "못해", "아니", "말고", "때문", "해서", "어서")
 
 
 def needs_thinking(text: str) -> bool:
@@ -175,6 +180,20 @@ def ask_ollama(model: str, messages: list[dict], think: bool = False) -> str:
     with urllib.request.urlopen(req, timeout=120) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     return data["message"]["content"].strip()
+
+
+def too_similar(a: str, b: str) -> bool:
+    """두 문장이 같은 틀인지 대충 본다: 두 글자 조각이 많이 겹치거나, 끝 질문이 같으면 비슷하다고 본다."""
+    def grams(t: str) -> set[str]:
+        t = re.sub(r"\s+", "", t)
+        return {t[i:i + 2] for i in range(len(t) - 1)}
+    ga, gb = grams(a), grams(b)
+    if not ga or not gb:
+        return False
+    overlap = len(ga & gb) / min(len(ga), len(gb))
+    last_q = lambda t: (re.findall(r"[^.!?]*\?", t) or [""])[-1].strip()
+    same_question = last_q(a) != "" and last_q(a) == last_q(b)
+    return overlap >= 0.6 or same_question
 
 
 def split_for_hud(text: str, max_len: int = HUD_LINE_MAX) -> list[str]:
@@ -283,16 +302,27 @@ class ChatWindow:
             started = time.time()
             hits = self.knowledge.search(situation.knowledge_query) if situation.knowledge_query else []
             knowledge_text = "\n\n".join(f"### {e.title}\n{e.body}" for _, e in hits)
+            recent = self.recent_companion_lines()
+            recent_text = "\n".join(f"- {r}" for r in recent) or "- (없음)"
             prompt = (
                 f"(상황: {situation.description})\n"
-                "이 상황을 보고 동료로서 플레이어에게 먼저 짧게 한마디 해라. 1~2문장, 반말. "
-                "상황 설명에 없는 일은 지어내지 말고, 위의 지식과 플레이어에 대해 아는 것을 자연스럽게 섞어도 된다."
+                "이 상황을 보고 동료로서 플레이어에게 먼저 짧게 한마디 해라. 1~2문장, 반말.\n"
+                "- 반드시 이 상황(장소·전투·무기·인물) 자체에 대해 말한다. 다른 시간에 있었던 일을 끌어오지 않는다.\n"
+                "- 상황 설명과 위의 지식에 없는 일은 지어내지 않는다.\n"
+                "- 아래는 네가 최근에 한 말이다. 같은 문장 틀(예: '○○로 N명 처치했구나')이나 같은 질문(예: 탄약)을 반복하지 말고 다른 각도로 말한다.\n"
+                f"{recent_text}"
             )
             messages = [{"role": "system", "content": build_system_prompt(knowledge_text)}]
             messages += self.history[-HISTORY_TURNS * 2:]
             messages.append({"role": "user", "content": prompt})
             try:
                 answer = ask_ollama(self.model, messages, think=False)
+                # 최근 말과 너무 비슷하면 한 번 다시 시킨다 (코드 검사 → 피드백 → 재생성)
+                similar = next((r for r in recent if too_similar(answer, r)), None)
+                if similar:
+                    messages += [{"role": "assistant", "content": answer},
+                                 {"role": "user", "content": f"방금 말은 네가 전에 한 말('{similar}')과 너무 비슷하다. 다른 내용과 다른 문장 틀로 다시 한마디 해라."}]
+                    answer = ask_ollama(self.model, messages, think=False)
             except (urllib.error.URLError, TimeoutError):
                 return
 
@@ -306,6 +336,9 @@ class ChatWindow:
                 pass
             elapsed = time.time() - started
             self.root.after(0, self.write, f"{self.speaker}(먼저)", f"{answer}  ({elapsed:.1f}초, {situation.kind})")
+
+    def recent_companion_lines(self, n: int = 5) -> list[str]:
+        return [m["content"] for m in self.history if m["role"] == "assistant"][-n:]
 
     def reply(self, text: str) -> None:
         with self.llm_lock:
