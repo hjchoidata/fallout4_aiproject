@@ -83,7 +83,8 @@ Fallout 4는 Bethesda Game Studios가 2015년에 낸 오픈월드 롤플레잉 �
 - [x] 1-2. 게임 사건 기록기: 처치·장비·대화·파워아머를 파일로 기록 (플레이 스타일 학습의 기반)
 - [x] 1-3. 플레이 기록 요약: Python + Ollama(Qwen3 8B)로 플레이어 성향 요약 ([companion/summarize.py](companion/summarize.py))
 - [x] 2. 게임 ↔ Python 연결: 채팅 창(Python) → Qwen → 게임 화면에 답 표시 ([companion/chat.py](companion/chat.py))
-- [x] 2-2. 세계관 지식 RAG (핵융합 코어, 파워아머, 진영 등) ([companion/knowledge.py](companion/knowledge.py), [knowledge/](companion/knowledge/))
+- [x] 2-2. 세계관 지식 RAG (핵융합 코어, 파워아머, 진영 등)
+- [ ] 2-3. 동료가 먼저 말 걸기: 전투 후, 새 장소, 새 무기, 파워아머, 아는 인물과 대화 ([companion/proactive.py](companion/proactive.py)) — 코드 작성됨, 게임 테스트 대기 ([companion/knowledge.py](companion/knowledge.py), [knowledge/](companion/knowledge/))
 - [ ] 3. 외부 입력 창 + 게임 안 자막/알림 출력
 - [ ] 4. AI 두뇌: Ollama + 캐릭터 설정 + 대화 기억
 - [ ] 5. 행동: LLM 도구 호출로 게임 명령 실행

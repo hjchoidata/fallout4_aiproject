@@ -28,6 +28,7 @@ from collections import Counter
 from pathlib import Path
 
 from knowledge import Knowledge
+from proactive import TALK_LEVELS, EventWatcher, Situation, run_forever
 
 REPO_DIR = Path(__file__).resolve().parent.parent
 F4SE_DIR = Path.home() / "Documents" / "My Games" / "Fallout4" / "F4SE"
@@ -210,13 +211,14 @@ def append_chat_log(role: str, text: str) -> None:
 
 
 class ChatWindow:
-    def __init__(self, model: str, speaker: str, show_knowledge: bool = True):
+    def __init__(self, model: str, speaker: str, show_knowledge: bool = True, talk_level: str = "보통"):
         self.knowledge = Knowledge()
         self.show_knowledge = show_knowledge
         self.model = model
         self.speaker = speaker
         self.history: list[dict] = []
         self.busy = False
+        self.llm_lock = threading.Lock()  # 플레이어 대화와 '먼저 말 걸기'가 동시에 모델을 부르지 않게
 
         self.root = tk.Tk()
         self.root.title("AI 동료")
@@ -237,8 +239,25 @@ class ChatWindow:
         self.entry.bind("<Return>", self.on_send)
         tk.Button(bottom, text="보내기", command=self.on_send).pack(side="left", padx=(6, 0))
 
+        # 동료가 먼저 말 거는 정도
+        top = tk.Frame(self.root)
+        top.pack(side="top", fill="x", padx=6, pady=(6, 0), before=self.log)
+        tk.Label(top, text="먼저 말 걸기:").pack(side="left")
+        self.talk_level = tk.StringVar(value=talk_level)
+        tk.OptionMenu(top, self.talk_level, *TALK_LEVELS.keys()).pack(side="left")
+
         self.write("시스템", f"모델: {model}. 말을 걸어 보세요. (Enter로 보내기)")
         threading.Thread(target=warm_up, args=(model,), daemon=True).start()
+
+        # 게임 기록을 지켜보다가, 말할 만한 순간이 오면 동료가 먼저 말한다
+        people = {kw for e in self.knowledge.entries if e.title.startswith("성기사")
+                  for kw in e.keywords if len(kw) >= 2 and "벙커" not in kw and "경찰서" not in kw}
+        watcher = EventWatcher(EVENTS_FILE, people)
+        threading.Thread(
+            target=run_forever,
+            args=(watcher, lambda: TALK_LEVELS.get(self.talk_level.get()), self.speak_first, lambda: self.busy),
+            daemon=True,
+        ).start()
         self.entry.focus_set()
 
     def write(self, who: str, text: str) -> None:
@@ -258,7 +277,41 @@ class ChatWindow:
         self.write("시스템", "생각하는 중...")
         threading.Thread(target=self.reply, args=(text,), daemon=True).start()
 
+    def speak_first(self, situation: Situation) -> None:
+        """게임에서 일어난 일을 보고 동료가 먼저 한마디 한다."""
+        with self.llm_lock:
+            started = time.time()
+            hits = self.knowledge.search(situation.knowledge_query) if situation.knowledge_query else []
+            knowledge_text = "\n\n".join(f"### {e.title}\n{e.body}" for _, e in hits)
+            prompt = (
+                f"(상황: {situation.description})\n"
+                "이 상황을 보고 동료로서 플레이어에게 먼저 짧게 한마디 해라. 1~2문장, 반말. "
+                "상황 설명에 없는 일은 지어내지 말고, 위의 지식과 플레이어에 대해 아는 것을 자연스럽게 섞어도 된다."
+            )
+            messages = [{"role": "system", "content": build_system_prompt(knowledge_text)}]
+            messages += self.history[-HISTORY_TURNS * 2:]
+            messages.append({"role": "user", "content": prompt})
+            try:
+                answer = ask_ollama(self.model, messages, think=False)
+            except (urllib.error.URLError, TimeoutError):
+                return
+
+            # 대화 기억에는 '상황'과 동료의 말을 남긴다 → 플레이어가 이어서 대답하면 맥락이 이어진다
+            self.history += [{"role": "user", "content": f"(상황: {situation.description})"},
+                             {"role": "assistant", "content": answer}]
+            append_chat_log("companion_first", f"{answer}  [상황: {situation.kind}]")
+            try:
+                send_to_game(split_for_hud(answer), self.speaker)
+            except OSError:
+                pass
+            elapsed = time.time() - started
+            self.root.after(0, self.write, f"{self.speaker}(먼저)", f"{answer}  ({elapsed:.1f}초, {situation.kind})")
+
     def reply(self, text: str) -> None:
+        with self.llm_lock:
+            self._reply(text)
+
+    def _reply(self, text: str) -> None:
         started = time.time()
         try:
             # 이번 말과 관련된 세계관 지식을 찾는다. 직전 동료의 말도 같이 넣어 "그거 말이야" 같은 이어지는 질문도 잡는다
@@ -317,13 +370,14 @@ def main() -> int:
     parser.add_argument("--print-prompt", metavar="질문", nargs="?", const="", default=None,
                         help="창을 열지 않고 시스템 프롬프트만 출력 (질문을 주면 그에 맞는 지식도 넣어서)")
     parser.add_argument("--hide-knowledge", action="store_true", help="채팅 창에 '참고한 지식' 줄을 표시하지 않음")
+    parser.add_argument("--talk", choices=list(TALK_LEVELS.keys()), default="보통", help="동료가 먼저 말 거는 정도 (창에서도 바꿀 수 있음)")
     args = parser.parse_args()
 
     if args.print_prompt is not None:
         print(build_system_prompt(Knowledge().context_for(args.print_prompt) if args.print_prompt else ""))
         return 0
 
-    ChatWindow(args.model, args.name, show_knowledge=not args.hide_knowledge).run()
+    ChatWindow(args.model, args.name, show_knowledge=not args.hide_knowledge, talk_level=args.talk).run()
     return 0
 
 
