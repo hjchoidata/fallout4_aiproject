@@ -1,0 +1,174 @@
+"""
+동료의 장기 기억: 대화하면서 플레이어가 알려 준 사실을 스스로 쌓는다.
+
+- 저장 위치: 문서\\My Games\\Fallout4\\F4SE\\FalloutAICompanion_memory.json
+- 플레이어가 말할 때마다(대답이 끝난 뒤 뒤에서 조용히) LLM에게
+  "이 말에서 앞으로도 기억해 둘 만한 플레이어에 대한 사실이 있나? 기존 기억과 어긋나는 건?"을 묻는다.
+- LLM의 답은 코드가 검사한다: 형식, 길이, 중복, 없는 번호 삭제 시도 등.
+- 채팅 창에서 `/기억` 으로 목록 보기, `/잊어 3` 으로 3번 기억 지우기.
+
+player_profile.md(사람이 직접 쓴 첫 기억)와는 따로 둔다. 기억이 프로필과 다르면 기억(최신)이 우선이다.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+OLLAMA_URL = "http://localhost:11434/api/chat"
+MAX_FACT_LEN = 80
+MAX_MEMORIES = 60
+
+# 이런 말에서는 기억할 게 없으니 모델을 부르지 않는다
+TRIVIAL = re.compile(r"^(응|어|네|넹|ㅇㅇ|ㅇㅋ|오케이|좋아|그래|아니|맞아|고마워|ㅋ+|ㅎ+|안녕)[.!?~ ]*$")
+
+
+@dataclass
+class Fact:
+    id: int
+    text: str
+    said: str   # 근거가 된 플레이어의 말
+    time: str
+
+
+class Memory:
+    def __init__(self, path: Path):
+        self.path = path
+        self.facts: list[Fact] = []
+        self.next_id = 1
+        self.load()
+
+    def load(self) -> None:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        self.facts = [Fact(**f) for f in data.get("facts", [])]
+        self.next_id = max((f.id for f in self.facts), default=0) + 1
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"facts": [f.__dict__ for f in self.facts]}, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(self.path)
+
+    def add(self, text: str, said: str) -> Fact:
+        fact = Fact(self.next_id, text, said, time.strftime("%Y-%m-%d %H:%M"))
+        self.next_id += 1
+        self.facts.append(fact)
+        if len(self.facts) > MAX_MEMORIES:  # 너무 많으면 오래된 것부터
+            self.facts = self.facts[-MAX_MEMORIES:]
+        return fact
+
+    def remove(self, fact_id: int) -> Fact | None:
+        for i, f in enumerate(self.facts):
+            if f.id == fact_id:
+                return self.facts.pop(i)
+        return None
+
+    def as_prompt(self) -> str:
+        if not self.facts:
+            return "(아직 없음)"
+        return "\n".join(f"- {f.text}  ({f.time})" for f in self.facts)
+
+    def as_list(self) -> str:
+        if not self.facts:
+            return "아직 기억한 게 없어요."
+        return "\n".join(f"{f.id}. {f.text}  ← \"{f.said}\"" for f in self.facts)
+
+
+EXTRACT_PROMPT = """너는 폴아웃4 동료 NPC의 '기억 정리' 담당이다.
+플레이어가 방금 한 말을 보고, 앞으로 대화에서도 기억해 둘 만한 **플레이어에 대한 사실**을 골라라.
+
+기억할 것: 플레이어의 취향, 플레이 습관, 장비·진영에 대한 생각, 지금 하고 있는 일이나 계획, 싫어하는 것, 이름 등 다음에도 쓸 만한 것.
+기억하지 않을 것: 인사, 맞장구, 지금 이 순간에만 해당하는 감탄("정신없어"), 동료에 대한 질문, 게임 세계의 일반 지식, 추측.
+
+규칙:
+- 플레이어가 **직접 말한 것만** 쓴다. 추측해서 덧붙이지 않는다.
+- 한 사실은 "플레이어는 ~"으로 시작하는 짧은 한 문장 (80자 이내).
+- 기존 기억과 같은 내용이면 새로 넣지 않는다.
+- 새 사실이 기존 기억과 어긋나면(예: 기존 "파워아머를 자주 탄다" ↔ 새 말 "파워아머 안 타") 기존 기억의 번호를 remove에 넣는다.
+- 기억할 게 없으면 add와 remove를 모두 빈 목록으로.
+
+반드시 아래 JSON 형식으로만 답한다.
+{"add": ["플레이어는 ..."], "remove": [번호, ...]}
+
+## 기존 기억 (번호. 내용)
+{memories}
+
+## 방금 동료가 한 말
+{companion}
+
+## 방금 플레이어가 한 말
+{player}
+"""
+
+
+def should_extract(player_text: str) -> bool:
+    text = player_text.strip()
+    return len(text) >= 6 and not TRIVIAL.match(text)
+
+
+def extract(model: str, memory: Memory, player_text: str, companion_text: str) -> tuple[list[str], list[int], str]:
+    """LLM에게 기억할 사실을 뽑게 하고, 코드로 검사해서 (추가할 것, 지울 번호, 원문 답)을 돌려준다."""
+    numbered = "\n".join(f"{f.id}. {f.text}" for f in memory.facts) or "(없음)"
+    prompt = (EXTRACT_PROMPT
+              .replace("{memories}", numbered)
+              .replace("{companion}", companion_text or "(없음)")
+              .replace("{player}", player_text))
+    body = json.dumps({
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": False,
+        "think": False,
+        "format": "json",          # Ollama가 JSON 형식으로만 답하게 강제
+        "keep_alive": "30m",
+        "options": {"temperature": 0.0},
+    }).encode("utf-8")
+    req = urllib.request.Request(OLLAMA_URL, data=body, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))["message"]["content"]
+    adds, removes = validate(raw, memory)
+    return adds, removes, raw
+
+
+def validate(raw: str, memory: Memory) -> tuple[list[str], list[int]]:
+    """모델의 답을 믿지 않고 검사한다. 형식이 틀리거나 이상한 건 버린다."""
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return [], []
+    if not isinstance(data, dict):
+        return [], []
+
+    existing_ids = {f.id for f in memory.facts}
+    removes = [int(i) for i in data.get("remove", []) if str(i).isdigit() and int(i) in existing_ids]
+
+    adds: list[str] = []
+    for text in data.get("add", []):
+        if not isinstance(text, str):
+            continue
+        text = text.strip().strip('"')
+        if not text.startswith("플레이어"):
+            continue  # 플레이어에 대한 사실이 아님
+        if len(text) > MAX_FACT_LEN or len(text) < 8:
+            continue
+        kept = [f.text for f in memory.facts if f.id not in removes]
+        if any(_similar(text, k) for k in kept + adds):
+            continue  # 이미 아는 것
+        adds.append(text)
+    return adds, removes
+
+
+def _similar(a: str, b: str) -> bool:
+    def grams(t: str) -> set[str]:
+        t = re.sub(r"\s+|플레이어는", "", t)
+        return {t[i:i + 2] for i in range(len(t) - 1)}
+    ga, gb = grams(a), grams(b)
+    if not ga or not gb:
+        return False
+    return len(ga & gb) / min(len(ga), len(gb)) >= 0.7
