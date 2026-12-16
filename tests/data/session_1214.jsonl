@@ -1,0 +1,52 @@
+{"time":"2026-12-14 23:17:08","type":"session_start","kind":"load_game"}
+{"time":"2026-12-14 23:17:19","type":"unequip","slot":"weapon","item":"Plasmid"}
+{"time":"2026-12-14 23:17:20","type":"equip","slot":"weapon","item":"Minigun"}
+{"time":"2026-12-14 23:17:39","type":"unequip","slot":"weapon","item":"Minigun"}
+{"time":"2026-12-14 23:17:39","type":"equip","slot":"weapon","item":"Assault Rifle Mk.IV"}
+{"time":"2026-12-14 23:17:39","type":"unequip","slot":"weapon","item":"Assault Rifle Mk.IV"}
+{"time":"2026-12-14 23:17:39","type":"equip","slot":"weapon","item":"Minigun"}
+{"time":"2026-12-14 23:17:41","type":"unequip","slot":"weapon","item":"Minigun"}
+{"time":"2026-12-14 23:17:41","type":"equip","slot":"weapon","item":"Plasmid"}
+{"time":"2026-12-14 23:17:44","type":"kill","target":"미스터 것시","weapon":"Plasmid","location":"군 검문소"}
+{"time":"2026-12-14 23:17:54","type":"unequip","slot":"armor","item":"핍-보이"}
+{"time":"2026-12-14 23:17:54","type":"unequip","slot":"armor","item":"Wedding Ring"}
+{"time":"2026-12-14 23:17:54","type":"unequip","slot":"armor","item":"Hunter Armor Torso"}
+{"time":"2026-12-14 23:17:54","type":"unequip","slot":"armor","item":"Veteran Ranger Coat"}
+{"time":"2026-12-14 23:17:54","type":"unequip","slot":"armor","item":"Backpack Frame"}
+{"time":"2026-12-14 23:17:54","type":"equip","slot":"armor","item":"X-01 Torso"}
+{"time":"2026-12-14 23:17:54","type":"equip","slot":"armor","item":"X-01 Left Arm"}
+{"time":"2026-12-14 23:17:54","type":"equip","slot":"armor","item":"X-01 Right Arm"}
+{"time":"2026-12-14 23:17:54","type":"equip","slot":"armor","item":"X-01 Right Leg"}
+{"time":"2026-12-14 23:17:54","type":"equip","slot":"armor","item":"아톰캣 파워 아머 프레임"}
+{"time":"2026-12-14 23:17:55","type":"unequip","slot":"armor","item":"X-01 Torso"}
+{"time":"2026-12-14 23:17:55","type":"unequip","slot":"armor","item":"X-01 Left Arm"}
+{"time":"2026-12-14 23:17:55","type":"unequip","slot":"armor","item":"X-01 Right Arm"}
+{"time":"2026-12-14 23:17:55","type":"unequip","slot":"armor","item":"X-01 Right Leg"}
+{"time":"2026-12-14 23:17:55","type":"unequip","slot":"armor","item":"아톰캣 파워 아머 프레임"}
+{"time":"2026-12-14 23:17:55","type":"equip","slot":"armor","item":"핍-보이"}
+{"time":"2026-12-14 23:17:55","type":"equip","slot":"armor","item":"Wedding Ring"}
+{"time":"2026-12-14 23:17:55","type":"equip","slot":"armor","item":"Hunter Armor Torso"}
+{"time":"2026-12-14 23:17:55","type":"equip","slot":"armor","item":"Veteran Ranger Coat"}
+{"time":"2026-12-14 23:17:55","type":"equip","slot":"armor","item":"Backpack Frame"}
+{"time":"2026-12-14 23:19:50","type":"kill","target":"사이코 레이더","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:20:03","type":"kill","target":"살인마 레이더","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:20:05","type":"kill","target":"레이더","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:20:09","type":"kill","target":"생존전문가 레이더","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:20:20","type":"kill","target":"살인마 레이더","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:20:22","type":"kill","target":"살인마 레이더","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:20:28","type":"kill","target":"레이더","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:21:10","type":"kill","target":"기관총 포탑 MK V","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:21:14","type":"kill","target":"양아치 레이더","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:21:19","type":"kill","target":"사이코 레이더","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:21:23","type":"kill","target":"양아치 레이더","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:21:56","type":"kill","target":"전설적인 레이더","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:22:19","type":"kill","target":"생존전문가 레이더","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:22:20","type":"kill","target":"보스코","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:22:20","type":"kill","target":"기관총 포탑 Mk I","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:22:24","type":"kill","target":"살인마 레이더","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:23:39","type":"kill","target":"기관총 포탑 Mk III","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:23:58","type":"kill","target":"양아치 레이더","weapon":"Plasmid","location":"D.B. 공업고등학교"}
+{"time":"2026-12-14 23:25:36","type":"conversation","speaker":"정착민","location":"세타 정찰 벙커"}
+{"time":"2026-12-14 23:25:43","type":"kill","target":"알비노 라드스콜피온","weapon":"Plasmid","location":"세타 정찰 벙커"}
+{"time":"2026-12-14 23:26:15","type":"conversation","speaker":"성기사 브랜디스","location":"세타 정찰 벙커"}
+{"time":"2026-12-14 23:27:52","type":"conversation","speaker":"성기사 댄스","location":"케임브리지 경찰서"}

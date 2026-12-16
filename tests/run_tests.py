@@ -1,0 +1,126 @@
+"""
+게임 없이 돌릴 수 있는 자동 테스트. 기능을 넣을 때마다 먼저 이걸 통과시킨 뒤 올린다.
+→ 플레이어는 게임 안에서 '느낌'만 확인하면 된다.
+
+    python tests\\run_tests.py
+"""
+from __future__ import annotations
+
+import json
+import sys
+import types
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "companion"))
+sys.modules.setdefault("tkinter", types.ModuleType("tkinter"))  # 창 없이 불러오기
+
+import chat  # noqa: E402
+import knowledge  # noqa: E402
+import memory  # noqa: E402
+import proactive  # noqa: E402
+
+failures: list[str] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    print(("  통과  " if ok else "  실패  ") + name + (f"  ({detail})" if detail and not ok else ""))
+    if not ok:
+        failures.append(name)
+
+
+def test_knowledge() -> None:
+    print("[세계관 지식 찾기]")
+    kb = knowledge.Knowledge()
+    cases = {
+        "파워아머의 배터리가 다 되면 어떡해?": "핵융합 코어",
+        "입구에서 원판을 돌리는 퍼즐에서 막혔어": "프리덤 트레일과 레일로드 찾아가기",
+        "굿네이버 가고 싶어": "굿네이버",
+        "댄스 어떻게 생각해?": "성기사 댄스",
+    }
+    for q, want in cases.items():
+        got = [e.title for _, e in kb.search(q)]
+        check(f"'{q}' → {want}", want in got, f"찾은 것: {got}")
+    for q in ("안녕?", "너는 어떤 무기를 사용해?", "오늘 날씨 좋다"):
+        got = [e.title for _, e in kb.search(q)]
+        check(f"'{q}' → 지식 없음", not got, f"찾은 것: {got}")
+
+
+def test_chat_helpers() -> None:
+    print("[대화 보조 기능]")
+    check("한자 지우기", chat.clean_foreign("좀 잡아봤竟?") == "좀 잡아봤?")
+    check("반복 대사 잡기", chat.too_similar("The Spitter로 8명 처치했구나. 전설적인 레이더도 잡았어?",
+                                          "The Spitter로 6명 처치했구나. 탄약 다 썼어?"))
+    check("다른 대사는 통과", not chat.too_similar("레일로드 본부야. 조심해.", "The Spitter로 6명 처치했구나."))
+    check("부정 표현엔 생각하기", chat.needs_thinking("난 파워아머 안타 앞이 잘 안보여서"))
+    check("짧은 말은 바로 답하기", not chat.needs_thinking("다 잡았어"))
+    check("D.B. 에서 줄 안 나눔", chat.split_for_hud("D.B. 공업고등학교 레이더들 많았지?")[0].startswith("D.B. 공업"))
+
+
+def test_memory() -> None:
+    print("[장기 기억 검사]")
+    m = memory.Memory(Path("/nonexistent/memory.json"))
+    m.facts = []
+    m.add("플레이어는 파워아머를 자주 탄다.", "(프로필)")
+    m.add("플레이어는 탄약이 늘 넉넉하다.", "탄약은 늘 많아")
+    raw = json.dumps({
+        "add": ["플레이어는 앞이 잘 안 보여서 파워아머를 잘 타지 않는다.",
+                "플레이어는 탄약이 늘 넉넉한 편이다.",
+                "동료는 레이저 소총을 좋아한다.",
+                "플레이어는 레일로드 일을 막 시작했다."],
+        "remove": [1, 99, "x"],
+    }, ensure_ascii=False)
+    adds, removes = memory.validate(raw, m)
+    check("어긋나는 기억 삭제만 통과", removes == [1], str(removes))
+    check("새 사실 2개만 통과", len(adds) == 2, str(adds))
+    check("동료 자신에 대한 말은 버림", not any("동료" in a for a in adds))
+    check("JSON 아니면 무시", memory.validate("not json", m) == ([], []))
+    check("맞장구는 정리 안 함", not memory.should_extract("응") and not memory.should_extract("다 잡았어"))
+
+
+def test_proactive_replay() -> None:
+    print("[먼저 말 걸기: 12/14 기록 재생]")
+    src = [json.loads(l) for l in (ROOT / "tests/data/session_1214.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    tmp = Path(__file__).resolve().parent / "data" / "_replay.jsonl"
+    tmp.write_text("", encoding="utf-8")
+    clock = [0.0]
+    real_time = proactive.time
+    proactive.time = types.SimpleNamespace(time=lambda: clock[0], sleep=lambda s: None)
+    try:
+        w = proactive.EventWatcher(tmp, {"댄스", "성기사 댄스", "브랜디스", "성기사 브랜디스"})
+        t0 = datetime.strptime(src[0]["time"], "%Y-%m-%d %H:%M:%S")
+        end = (datetime.strptime(src[-1]["time"], "%Y-%m-%d %H:%M:%S") - t0).total_seconds() + 120
+        i, spoken = 0, []
+        for sec in range(int(end)):
+            clock[0] = 1000 + sec
+            with tmp.open("a", encoding="utf-8") as f:
+                while i < len(src) and (datetime.strptime(src[i]["time"], "%Y-%m-%d %H:%M:%S") - t0).total_seconds() <= sec:
+                    f.write(json.dumps(src[i], ensure_ascii=False) + "\n")
+                    i += 1
+            s = w.poll(1.0)
+            if s:
+                w.mark_spoken(s.kind)
+                spoken.append((sec, s.kind))
+    finally:
+        proactive.time = real_time
+        tmp.unlink(missing_ok=True)
+    kinds = [k for _, k in spoken]
+    print("    말한 순간: " + ", ".join(f"+{s}s {k}" for s, k in spoken))
+    check("약 11분에 3~8번 말함 (너무 많지도 적지도 않게)", 3 <= len(spoken) <= 8, str(len(spoken)))
+    check("90초 안에 두 번 말하지 않음", all(b - a >= 90 for (a, _), (b, _) in zip(spoken, spoken[1:])))
+    check("레이더 소탕 전투에 반응", "fight_over" in kinds)
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    test_knowledge()
+    test_chat_helpers()
+    test_memory()
+    test_proactive_replay()
+    print()
+    if failures:
+        print(f"실패 {len(failures)}개: " + ", ".join(failures))
+        sys.exit(1)
+    print("모두 통과")
