@@ -100,8 +100,13 @@ Fallout 4는 Bethesda Game Studios가 2015년에 낸 오픈월드 롤플레잉 �
 - [ ] 2-4. 장기 기억: 대화 중 플레이어가 알려 준 사실을 동료가 스스로 쌓고 고치기 ([companion/memory.py](companion/memory.py)) — 코드 작성됨, 테스트 대기 ([companion/knowledge.py](companion/knowledge.py), [knowledge/](companion/knowledge/))
 - [ ] 3. 외부 입력 창 + 게임 안 자막/알림 출력
 - [ ] 4. AI 두뇌: Ollama + 캐릭터 설정 + 대화 기억
-- [ ] 5. 행동: LLM 도구 호출로 게임 명령 실행
-- [ ] 6. 전용 동료 NPC + 만남 퀘스트 (Creation Kit)
+- [ ] 5. 행동: LLM 도구 호출로 게임 명령 실행 (6단계에서 실물 NPC가 생긴 뒤 진행)
+- [ ] 6. 전용 동료 NPC + 만남 퀘스트 (Creation Kit) ← **지금 여기**
+  - [ ] 6-1. Creation Kit 설치·실행 확인, 우리 플러그인 파일(`FalloutAICompanion.esp`) 만들기
+  - [ ] 6-2. ○○ NPC 만들기 (외형, 옷, 레이저 소총) + UFO 추락 지점 근처에 배치
+  - [ ] 6-3. 동료로 데리고 다니기 (따라오기·대기·거래)
+  - [ ] 6-4. 만남 퀘스트: 하늘의 섬광 → 추락 지점 → 기억을 잃은 신스 → 대화 → 동행
+  - [ ] 6-5. 채팅 대사를 ○○ 머리 위 자막으로 띄우기 (지금은 화면 왼쪽 위 알림)
 
 자세한 진행 기록은 [docs/devlog.md](docs/devlog.md)에 있습니다.
 AI가 플레이어를 이해하는 과정에서 한 실수와 고친 과정은 [docs/ai-journal.md](docs/ai-journal.md)(AI 시행착오 일지)에 따로 정리했습니다.
