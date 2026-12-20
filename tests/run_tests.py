@@ -49,6 +49,8 @@ def test_knowledge() -> None:
 
 def test_chat_helpers() -> None:
     print("[대화 보조 기능]")
+    check("높임말 섞임 잡기", chat.is_polite("저는... 기억이 잘 나지 않아.") and chat.is_polite("이름을 지어 주세요."))
+    check("반말은 통과", not chat.is_polite("이름은 네가 지어줘. 내 기억이 맞다면 저기가 굿네이버야."))
     check("한자 지우기", chat.clean_foreign("좀 잡아봤竟?") == "좀 잡아봤?")
     check("반복 대사 잡기", chat.too_similar("The Spitter로 8명 처치했구나. 전설적인 레이더도 잡았어?",
                                           "The Spitter로 6명 처치했구나. 탄약 다 썼어?"))

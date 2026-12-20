@@ -417,6 +417,10 @@ class ChatWindow:
             messages.append({"role": "user", "content": text})
             think = needs_thinking(text)
             answer = clean_foreign(ask_ollama(self.model, messages, think=think))
+            if is_polite(answer):  # 높임말이 섞이면 한 번 다시 시킨다
+                messages += [{"role": "assistant", "content": answer},
+                             {"role": "user", "content": "방금 말에 높임말(저는, ~요, ~습니다)이 섞였다. 같은 내용을 반말로만 다시 말해라."}]
+                answer = clean_foreign(ask_ollama(self.model, messages, think=False))
         except (urllib.error.URLError, TimeoutError) as e:
             self.root.after(0, self.write, "시스템", f"Ollama에 연결하지 못했어요: {e}")
             self.busy = False
@@ -446,6 +450,14 @@ def code_version() -> str:
         return out.stdout.strip() or "알 수 없음"
     except (OSError, subprocess.SubprocessError):
         return "알 수 없음"
+
+
+POLITE = re.compile(r"(^|\s)(저는|제가|저도|저를|저의)|습니다|십시오|(세|해|에|이에|예)요[.!?…]?(\s|$)")
+
+
+def is_polite(text: str) -> bool:
+    """반말 캐릭터가 높임말을 섞었는지 (예: "저는... 기억이 잘 나지 않아")"""
+    return bool(POLITE.search(text))
 
 
 FOREIGN_SCRIPT = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff]")  # 한자·일본 글자 (Qwen이 가끔 섞어 씀)
