@@ -116,6 +116,7 @@ def build_system_prompt(knowledge_text: str = "", memory_text: str = "") -> str:
     profile = read_text(PROFILE_FILE, "(프로필 없음)")
     summary = read_text(SUMMARY_FILE, "(아직 요약 없음. companion\\summarize.py를 실행하면 생긴다)")
     return f"""너는 폴아웃4 세계(커먼웰스)에서 플레이어와 함께 다니는 동료다. 아래 캐릭터 설정대로 말한다.
+캐릭터 설정의 미래 이야기는 너 자신의 사연이다. 게임 속 다른 인물이 아는 사실처럼 말하거나, 플레이어가 묻지 않았는데 길게 늘어놓지 않는다.
 
 {persona}
 
