@@ -70,14 +70,24 @@ if ($NoChat) { Write-Host "건너뜀 (-NoChat)"; exit 0 }
 try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 "http://localhost:11434/api/tags" | Out-Null }
 catch { Write-Host "Ollama가 꺼져 있는 것 같아요. 시작 메뉴에서 Ollama를 켜 주세요." -ForegroundColor Yellow }
 
-# 더블클릭으로 실행하면 conda가 켜져 있지 않을 수 있어서 python 위치를 찾아본다
-$py = (Get-Command python -ErrorAction SilentlyContinue).Source
-if (-not $py) {
-    foreach ($c in @("$env:USERPROFILE\anaconda3\python.exe", "$env:USERPROFILE\miniconda3\python.exe", "$env:LOCALAPPDATA\anaconda3\python.exe", "$env:ProgramData\anaconda3\python.exe")) {
-        if (Test-Path $c) { $py = $c; break }
-    }
+# 더블클릭으로 실행하면 conda가 켜져 있지 않아서, 'python'이 윈도우 스토어 가짜 실행 파일(WindowsApps)로
+# 잡힐 수 있다. 그건 실행해도 바로 꺼지므로 건너뛰고, 실제로 tkinter까지 불러와지는 python만 쓴다.
+$candidates = @()
+if ($env:CONDA_PREFIX) { $candidates += (Join-Path $env:CONDA_PREFIX "python.exe") }
+$candidates += @(
+    "$env:USERPROFILE\anaconda3\python.exe", "$env:USERPROFILE\miniconda3\python.exe",
+    "$env:LOCALAPPDATA\anaconda3\python.exe", "$env:LOCALAPPDATA\miniconda3\python.exe",
+    "$env:ProgramData\anaconda3\python.exe", "$env:ProgramData\miniconda3\python.exe"
+)
+$candidates += (Get-Command python -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+$candidates += (Get-Command py -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+$py = $null
+foreach ($c in $candidates) {
+    if (-not $c -or -not (Test-Path $c) -or $c -like "*WindowsApps*") { continue }
+    & $c -c "import tkinter" 2>$null
+    if ($LASTEXITCODE -eq 0) { $py = $c; break }
 }
-if (-not $py) { throw "python을 찾지 못했어요. Anaconda Prompt나 (base) PowerShell에서 tools\start.ps1 을 실행해 주세요." }
+if (-not $py) { throw "쓸 수 있는 python을 찾지 못했어요. Anaconda Prompt를 열고 tools\start.bat 을 실행해 보세요." }
 Write-Host "python: $py"
 & $py (Join-Path $Repo "companion\chat.py")
 if ($LASTEXITCODE -ne 0) { throw "채팅 창이 오류로 꺼졌어요 (위의 오류 메시지를 보내 주세요)" }
