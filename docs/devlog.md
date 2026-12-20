@@ -357,3 +357,11 @@
   - **해결**: F4SE 플러그인이 게임 데이터가 준비되면 우리 `.esp`가 켜졌는지 확인하고, 그 안의 NPC 소환 번호를 로그·기록·화면 알림으로 알려 주게 함. (`동료 소환 번호: 16001732`)
 - `player.placeatme 16001732`로 **동료가 처음으로 게임 속에 나타남.**
 - 다음: 6-3 동료 기능(따라오기·대기·거래), 그다음 UFO 근처 배치 + 만남 퀘스트.
+
+### 6-3 콘솔 시험: 동료처럼 따라옴 (12/20)
+
+- `setplayerteammate 1`만으로는 같은 편이 될 뿐 **따라오지 않음**.
+- `forcerefintoalias Companion`은 "No owner quest" 오류 → 동료 자리(Companion)가 `Followers` 퀘스트 소속이라 콘솔 범위를 먼저 잡아야 함 (`setconsolescopequest followers`).
+- **성공**: NPC 선택 후 `cf "actor.SetCompanion" true true` (또는 관계 4 → 팀원 → `setconsolescopequest followers` → `forcerefintoalias companion`).
+  - 해제: `cf "actor.SetCompanion" false false`
+- 결론: 우리 NPC는 게임 기본 동료 시스템에 그대로 올라탈 수 있다. 다음은 콘솔 없이 **말을 걸어 영입**하는 Creation Kit 버전 (퀘스트 대화 → 스크립트에서 `SetCompanion()`).
