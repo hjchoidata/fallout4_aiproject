@@ -6,7 +6,10 @@
 param([switch]$NoGame, [switch]$NoChat, [switch]$Rebuild)
 
 $ErrorActionPreference = "Stop"
+try {
 $Repo = Split-Path -Parent $PSScriptRoot
+# 창이 바로 꺼져도 무슨 일이 있었는지 볼 수 있게 기록을 남긴다
+try { Start-Transcript -Path (Join-Path $PSScriptRoot "start.log") -Force | Out-Null } catch {}
 $Game = if ($env:XSE_FO4_GAME_PATH) { $env:XSE_FO4_GAME_PATH } else { "C:\Program Files (x86)\Steam\steamapps\common\Fallout 4" }
 $PluginDir = Join-Path $Repo "plugin"
 $Dll = Join-Path $PluginDir "build\windows\x64\release\FalloutAICompanion.dll"
@@ -75,4 +78,14 @@ if (-not $py) {
     }
 }
 if (-not $py) { throw "python을 찾지 못했어요. Anaconda Prompt나 (base) PowerShell에서 tools\start.ps1 을 실행해 주세요." }
+Write-Host "python: $py"
 & $py (Join-Path $Repo "companion\chat.py")
+if ($LASTEXITCODE -ne 0) { throw "채팅 창이 오류로 꺼졌어요 (위의 오류 메시지를 보내 주세요)" }
+
+} catch {
+    Write-Host "`n오류: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "자세한 기록: $PSScriptRoot\start.log"
+    exit 1
+} finally {
+    try { Stop-Transcript | Out-Null } catch {}
+}

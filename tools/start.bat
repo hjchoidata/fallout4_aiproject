@@ -1,4 +1,7 @@
 @echo off
 rem Fallout AI Companion - one-click start
+cd /d "%~dp0.."
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0start.ps1" %*
-if errorlevel 1 pause
+echo.
+echo Press any key to close this window.
+pause > nul
