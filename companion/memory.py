@@ -40,6 +40,7 @@ class Memory:
         self.path = path
         self.facts: list[Fact] = []
         self.trash: list[Fact] = []  # 지운 기억 (되살릴 수 있게 보관)
+        self.learned: list[Fact] = []  # 플레이어가 알려 준 이 세계에 대한 것 (동료가 배운 것)
         self.next_id = 1
         self.load()
 
@@ -50,12 +51,14 @@ class Memory:
             return
         self.facts = [Fact(**f) for f in data.get("facts", [])]
         self.trash = [Fact(**f) for f in data.get("trash", [])]
-        self.next_id = max((f.id for f in self.facts + self.trash), default=0) + 1
+        self.learned = [Fact(**f) for f in data.get("learned", [])]
+        self.next_id = max((f.id for f in self.facts + self.trash + self.learned), default=0) + 1
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"facts": [f.__dict__ for f in self.facts], "trash": [f.__dict__ for f in self.trash[-50:]]},
+        tmp.write_text(json.dumps({"facts": [f.__dict__ for f in self.facts], "learned": [f.__dict__ for f in self.learned],
+                                   "trash": [f.__dict__ for f in self.trash[-50:]]},
                                   ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(self.path)
 
@@ -67,13 +70,31 @@ class Memory:
             self.facts = self.facts[-MAX_MEMORIES:]
         return fact
 
+    def learn(self, text: str, said: str) -> Fact:
+        fact = Fact(self.next_id, text, said, time.strftime("%Y-%m-%d %H:%M"))
+        self.next_id += 1
+        self.learned.append(fact)
+        self.learned = self.learned[-MAX_MEMORIES:]
+        return fact
+
     def remove(self, fact_id: int) -> Fact | None:
-        for i, f in enumerate(self.facts):
-            if f.id == fact_id:
-                removed = self.facts.pop(i)
-                self.trash.append(removed)
-                return removed
+        for bucket in (self.facts, self.learned):
+            for i, f in enumerate(bucket):
+                if f.id == fact_id:
+                    removed = bucket.pop(i)
+                    self.trash.append(removed)
+                    return removed
         return None
+
+    def learned_prompt(self) -> str:
+        if not self.learned:
+            return "(아직 없음)"
+        return "\n".join(f"- {f.text}" for f in self.learned)
+
+    def learned_list(self) -> str:
+        if not self.learned:
+            return "아직 배운 게 없어요."
+        return "\n".join(f"{f.id}. {f.text}  ← \"{f.said}\"" for f in self.learned)
 
     def restore(self, fact_id: int) -> Fact | None:
         for i, f in enumerate(self.trash):
@@ -103,7 +124,13 @@ EXTRACT_PROMPT = """너는 폴아웃4 동료 NPC의 '기억 정리' 담당이다
 플레이어가 방금 한 말을 보고, 앞으로 대화에서도 기억해 둘 만한 **플레이어에 대한 사실**을 골라라.
 
 기억할 것: 플레이어의 취향, 플레이 습관, 장비·진영에 대한 생각, 지금 하고 있는 일이나 계획, 싫어하는 것, 이름 등 다음에도 쓸 만한 것.
-기억하지 않을 것: 인사, 맞장구, 지금 이 순간에만 해당하는 감탄("정신없어"), 동료에 대한 질문, 게임 세계의 일반 지식, 추측.
+기억하지 않을 것: 인사, 맞장구, 지금 이 순간에만 해당하는 감탄("정신없어"), 동료에 대한 질문, 추측.
+
+그리고 따로, 플레이어가 동료에게 **이 세계(커먼웰스)에 대해 알려 준 정보**가 있으면 learn에 넣는다.
+(동료는 기억을 잃은 채 이 시대에 와서, 플레이어에게 세상을 배우는 중이다)
+- 예: "이곳에는 러스트 데빌이 오지 않아, 레이더가 점령한 구역이니까" → learn: ["이 구역은 레이더가 점령해서 러스트 데빌이 오지 않는다."]
+- learn 문장은 "플레이어는"으로 시작하지 않는다. 세상에 대한 사실 그대로 쓴다.
+- 플레이어가 그렇게 **말한 것만** 쓴다. 네가 아는 지식을 덧붙이지 않는다.
 **질문은 사실이 아니다.** "내가 싫어하는 게 뭐지?"처럼 묻기만 한 말에서는 아무것도 기억하지 않는다. ("플레이어는 ~을 물어본다" 같은 기억을 만들지 않는다)
 
 규칙:
@@ -111,10 +138,10 @@ EXTRACT_PROMPT = """너는 폴아웃4 동료 NPC의 '기억 정리' 담당이다
 - 한 사실은 "플레이어는 ~"으로 시작해 "~한다/~이다/~했다"로 끝나는 짧은 한 문장 (80자 이내). 예: "플레이어는 슈퍼 뮤턴트를 싫어한다."
 - 기존 기억과 같은 내용이면 새로 넣지 않는다.
 - 새 사실이 기존 기억과 어긋나면(예: 기존 "파워아머를 자주 탄다" ↔ 새 말 "파워아머 안 타") 기존 기억의 번호를 remove에 넣는다.
-- 기억할 게 없으면 add와 remove를 모두 빈 목록으로.
+- 기억할 게 없으면 add, remove, learn을 모두 빈 목록으로.
 
 반드시 아래 JSON 형식으로만 답한다.
-{"add": ["플레이어는 ..."], "remove": [번호, ...]}
+{"add": ["플레이어는 ..."], "remove": [번호, ...], "learn": ["..."]}
 
 ## 기존 기억 (번호. 내용)
 {memories}
@@ -149,6 +176,29 @@ def should_extract(player_text: str) -> bool:
     return True
 
 
+def validate_learn(raw: str, memory: Memory, player_text: str) -> list[str]:
+    """플레이어가 알려 준 세상 이야기만 받는다: 플레이어 말에 근거가 있고, 이미 배운 것이 아니어야 한다."""
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(data, dict):
+        return []
+    out: list[str] = []
+    for text in data.get("learn", []):
+        if not isinstance(text, str):
+            continue
+        text = text.strip().strip('"')
+        if text.startswith("플레이어") or not (8 <= len(text) <= MAX_FACT_LEN):
+            continue
+        if grounding(text, player_text) < MIN_GROUNDING_LEARN:
+            continue
+        if any(_similar(text, f.text) for f in memory.learned) or any(_similar(text, o) for o in out):
+            continue
+        out.append(text)
+    return out
+
+
 def extract(model: str, memory: Memory, player_text: str, companion_text: str) -> tuple[list[str], list[int], str]:
     """LLM에게 기억할 사실을 뽑게 하고, 코드로 검사해서 (추가할 것, 지울 번호, 원문 답)을 돌려준다."""
     numbered = "\n".join(f"{f.id}. {f.text}" for f in memory.facts) or "(없음)"
@@ -174,6 +224,7 @@ def extract(model: str, memory: Memory, player_text: str, companion_text: str) -
 
 MIN_GROUNDING = 0.3   # 새 기억의 핵심 낱말 조각 중 이만큼은 플레이어가 실제로 한 말에 있어야 한다
 MAX_REMOVES = 2       # 한 번에 지울 수 있는 기억 수
+MIN_GROUNDING_LEARN = 0.5  # 세상 이야기는 더 엄격하게: 플레이어 말에서 절반 이상 나와야 (모델 지식을 덧붙이지 못하게)
 
 
 def _content_grams(text: str) -> set[str]:

@@ -30,7 +30,7 @@ from collections import Counter
 from pathlib import Path
 
 from knowledge import Knowledge
-from memory import Memory, extract, should_extract
+from memory import Memory, extract, should_extract, validate_learn
 from proactive import TALK_LEVELS, EventWatcher, Situation, run_forever
 
 REPO_DIR = Path(__file__).resolve().parent.parent
@@ -145,7 +145,7 @@ def state_text(state: dict) -> str:
     return "\n".join(lines)
 
 
-def build_system_prompt(knowledge_text: str = "", memory_text: str = "") -> str:
+def build_system_prompt(knowledge_text: str = "", memory_text: str = "", learned_text: str = "") -> str:
     persona = read_text(PERSONA_FILE, "(설정 없음)") + "\n\n## 지금 너의 상태\n" + state_text(load_state())
     profile = read_text(PROFILE_FILE, "(프로필 없음)")
     summary = read_text(SUMMARY_FILE, "(아직 요약 없음. companion\\summarize.py를 실행하면 생긴다)")
@@ -160,6 +160,9 @@ def build_system_prompt(knowledge_text: str = "", memory_text: str = "") -> str:
 
 ## 대화하면서 알게 된 플레이어에 대한 것 (위 프로필과 다르면 이쪽이 최신이니 이쪽을 따른다)
 {memory_text or "(아직 없음)"}
+
+## 플레이어에게 배운 이 세계에 대한 것 (네가 직접 들은 것이니 자신 있게 써도 된다)
+{learned_text or "(아직 없음)"}
 
 ## 지금까지 플레이어의 플레이 요약
 {summary}
@@ -403,6 +406,9 @@ class ChatWindow:
             else:
                 self.write("시스템", f"{m.group(1)}번은 휴지통에 없어요. /휴지통 으로 확인하세요.")
             return
+        if text in ("/배운것", "/배운 것"):
+            self.write("시스템", "○○이 너에게 배운 것 (/잊어 번호 로 지울 수 있음):\n".replace("○○", load_state().get("name") or "동료") + self.memory.learned_list())
+            return
         if text == "/휴지통":
             self.write("시스템", "지운 기억 (되살리려면 /되살려 번호):\n" + self.memory.trash_list())
             return
@@ -441,13 +447,15 @@ class ChatWindow:
             prompt = (
                 f"(상황: {situation.description})\n"
                 "이 상황을 보고 동료로서 플레이어에게 먼저 짧게 한마디 해라. 1~2문장.\n"
-                + (f"- 이번에는 특히 **{angle}**에 대해 말한다.\n" if angle else "") +
+                + (f"- 이번에는 특히 **{angle}**에 대해 말한다.\n" if angle else "")
+                + ("- 이 장소에 대한 지식이나 배운 것이 없으면, 처음 와 보는 곳이라는 느낌(풍경, 분위기, 경계심)만 말한다. "
+                   "그곳에 누가 있는지·무엇을 하는 곳인지 지어내지 않는다.\n" if situation.kind == "new_place" else "") +
                 "- 반드시 이 상황(장소·전투·무기·인물) 자체에 대해 말한다. 다른 시간에 있었던 일을 끌어오지 않는다.\n"
                 "- 상황 설명과 위의 지식에 없는 일은 지어내지 않는다.\n"
                 "- 아래는 네가 최근에 한 말이다. 같은 문장 틀(예: '○○로 N명 처치했구나')이나 같은 질문(예: 탄약)을 반복하지 말고 다른 각도로 말한다.\n"
                 f"{recent_text}"
             )
-            messages = [{"role": "system", "content": build_system_prompt(knowledge_text, self.memory.as_prompt())}]
+            messages = [{"role": "system", "content": build_system_prompt(knowledge_text, self.memory.as_prompt(), self.memory.learned_prompt())}]
             messages += self.history[-HISTORY_TURNS * 2:]
             messages.append({"role": "user", "content": prompt})
             try:
@@ -458,6 +466,10 @@ class ChatWindow:
                 if similar:
                     messages += [{"role": "assistant", "content": answer},
                                  {"role": "user", "content": f"방금 말은 네가 전에 한 말('{similar}')과 너무 비슷하다. 다른 내용과 다른 문장 틀로 다시 한마디 해라."}]
+                    answer = clean_foreign(ask_ollama(self.model, messages, think=False))
+                if is_broken(answer):  # 끝이 잘린 문장이면 한 번 다시
+                    messages += [{"role": "assistant", "content": answer},
+                                 {"role": "user", "content": "방금 말에 끝이 잘린 문장이 있다(예: '있었?'). 자연스러운 한국어로 다시 말해라."}]
                     answer = clean_foreign(ask_ollama(self.model, messages, think=False))
                 answer = drop_repeated_sentences(answer, recent) or answer
             except (urllib.error.URLError, TimeoutError):
@@ -500,7 +512,13 @@ class ChatWindow:
                 adds, removes, _raw = extract(self.model, self.memory, player_text, companion_text)
             except Exception:
                 return
+        learned = validate_learn(_raw, self.memory, player_text)
+        for text in learned:
+            fact = self.memory.learn(text, player_text)
+            self.root.after(0, self.write, "시스템", f"배움({fact.id}): {text}")
         if not adds and not removes:
+            if learned:
+                self.memory.save()
             return
         for fid in removes:
             old = self.memory.remove(fid)
@@ -523,7 +541,7 @@ class ChatWindow:
                 self.root.after(0, self.write, "시스템", f"참고한 지식: {titles}")
 
             # 매번 시스템 프롬프트를 새로 만든다 → 방금 게임에서 한 일도 반영된다
-            messages = [{"role": "system", "content": build_system_prompt(knowledge_text, self.memory.as_prompt())}]
+            messages = [{"role": "system", "content": build_system_prompt(knowledge_text, self.memory.as_prompt(), self.memory.learned_prompt())}]
             messages += self.history[-HISTORY_TURNS * 2:]
             messages.append({"role": "user", "content": text})
             think = needs_thinking(text)
@@ -571,6 +589,13 @@ def code_version() -> str:
 
 
 POLITE = re.compile(r"(^|\s)(저는|제가|저도|저를|저의)|습니다|십시오|(세|해|에|이에|예)요[.!?…]?(\s|$)")
+
+
+BROKEN_ENDING = re.compile(r"(었|았|했|겠|있었|였)[?!.]")  # "데빌도 있었?" 처럼 끝이 잘린 문장
+
+
+def is_broken(text: str) -> bool:
+    return bool(BROKEN_ENDING.search(text))
 
 
 def is_polite(text: str) -> bool:

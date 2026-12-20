@@ -102,6 +102,20 @@ def test_memory() -> None:
     churn = json.dumps({"add": ["플레이어는 구울을 싫어한다."], "remove": [1]}, ensure_ascii=False)
     check("같은 기억을 지우고 다시 넣는 헛수고 막기", memory.validate(churn, m3, "달려드는 구울을 다 지져버렸지") == ([], []))
 
+    print("[동료가 배운 것]")
+    m4 = memory.Memory(Path("/nonexistent/memory4.json"))
+    m4.facts = []
+    said = "이곳에는 러스트 데빌이 오지 않는 구역이야. 레이더가 점령한 구역이니까"
+    raw = json.dumps({"add": [], "remove": [],
+                      "learn": ["이 구역은 레이더가 점령해서 러스트 데빌이 오지 않는다.",
+                                "플레이어는 이 구역을 잘 안다.",
+                                "러스트 데빌은 로봇을 개조하는 레이더 집단이다."]}, ensure_ascii=False)
+    got = memory.validate_learn(raw, m4, said)
+    check("플레이어가 알려 준 세상 이야기만 배움", got == ["이 구역은 레이더가 점령해서 러스트 데빌이 오지 않는다."], str(got))
+    check("끝이 잘린 문장 잡기", chat.is_broken("그쪽은 데빌도 있었?") and not chat.is_broken("데빌도 있었어?"))
+    kb = knowledge.Knowledge()
+    check("러스트 데빌 지식 찾기", "러스트 데빌" in [e.title for _, e in kb.search("데빌도 있었어?")])
+
     print("[장기 기억 검사: 일지 #14 사고 재현]")
     m2 = memory.Memory(Path("/nonexistent/memory2.json"))
     m2.facts = []
