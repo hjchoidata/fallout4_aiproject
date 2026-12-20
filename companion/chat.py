@@ -309,6 +309,7 @@ class ChatWindow:
         self.busy = False
         self.llm_lock = threading.Lock()  # 플레이어 대화와 '먼저 말 걸기'가 동시에 모델을 부르지 않게
         self.fight_angle = 0              # 전투 뒤 말할 각도를 돌려 가며 고른다 (일지 #15)
+        self.place_angle = 0              # 새 장소에서 말할 각도도 돌려 가며 (일지 #17)
 
         self.root = tk.Tk()
         self.root.title("AI 동료")
@@ -437,6 +438,11 @@ class ChatWindow:
             recent = self.recent_companion_lines()
             recent_text = "\n".join(f"- {r}" for r in recent) or "- (없음)"
             angle = ""
+            if situation.kind == "new_place":
+                angles = ["눈에 보이는 풍경이나 분위기", "조심해야 할 것 같은 점", "이곳이 궁금한 점 하나 (질문으로)",
+                          "낯선 이 시대에 대한 짧은 감상"]
+                angle = angles[self.place_angle % len(angles)]
+                self.place_angle += 1
             if situation.kind == "fight_over":
                 angles = [
                     "상대한 적이 어떤 존재였는지 (무기 이름은 말하지 않는다)",
@@ -477,8 +483,10 @@ class ChatWindow:
                     messages += [{"role": "assistant", "content": answer},
                                  {"role": "user", "content": "방금 말에 반말이 섞였다. 존댓말로만 다시 말해라."}]
                     answer = clean_foreign(ask_ollama(self.model, messages, think=False))
-                answer = drop_repeated_sentences(answer, recent) or answer
+                answer = drop_repeated_sentences(answer, recent)
             except (urllib.error.URLError, TimeoutError):
+                return
+            if not answer:  # 할 말이 전부 전에 했던 말이면, 같은 말을 또 하느니 조용히 있는다 (일지 #17)
                 return
 
             # 대화 기억에는 '상황'과 동료의 말을 남긴다 → 플레이어가 이어서 대답하면 맥락이 이어진다
@@ -518,7 +526,7 @@ class ChatWindow:
                 adds, removes, _raw = extract(self.model, self.memory, player_text, companion_text)
             except Exception:
                 return
-        learned = validate_learn(_raw, self.memory, player_text)
+        learned = validate_learn(_raw, self.memory, player_text, adds)
         for text in learned:
             fact = self.memory.learn(text, player_text)
             self.root.after(0, self.write, "시스템", f"배움({fact.id}): {text}")
@@ -556,9 +564,10 @@ class ChatWindow:
             trimmed = drop_repeated_sentences(answer, recent)
             if not trimmed:  # 전부 했던 말이면 다시 시킨다
                 messages += [{"role": "assistant", "content": answer},
-                             {"role": "user", "content": "방금 말은 전에 한 말을 되풀이했다. 플레이어의 말에 새로 대답해라."}]
-                trimmed = drop_repeated_sentences(clean_foreign(ask_ollama(self.model, messages, think=False)), recent)
-            answer = trimmed or answer
+                             {"role": "user", "content": f"방금 말은 전에 한 말을 그대로 되풀이했다. 플레이어가 방금 한 말('{text}')에 맞춰 새로 짧게 대답해라. 같은 질문을 다시 하지 않는다."}]
+                retry = clean_foreign(ask_ollama(self.model, messages, think=False))
+                trimmed = drop_repeated_sentences(retry, recent) or retry
+            answer = trimmed
             if load_state().get("speech") == "존댓말" and is_casual(answer):  # 존댓말 모드인데 반말이 섞이면 다시
                 messages += [{"role": "assistant", "content": answer},
                              {"role": "user", "content": "방금 말에 반말이 섞였다. 같은 내용을 모든 문장 끝을 '~요/~습니다'로, 존댓말로만 다시 말해라."}]

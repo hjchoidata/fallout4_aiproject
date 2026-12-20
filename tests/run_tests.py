@@ -121,6 +121,13 @@ def test_memory() -> None:
                                 "러스트 데빌은 로봇을 개조하는 레이더 집단이다."]}, ensure_ascii=False)
     got = memory.validate_learn(raw, m4, said)
     check("플레이어가 알려 준 세상 이야기만 배움", got == ["이 구역은 레이더가 점령해서 러스트 데빌이 오지 않는다."], str(got))
+    said = "괜찮아. 우리는 지금 굿네이버 세력의 디콘을 도우러 갈거야."
+    raw = json.dumps({"add": ["플레이어는 디콘을 도우러 갈 계획이다."], "remove": [],
+                      "learn": ["굿네이버 세력의 디콘을 도우러 갈 계획이다."]}, ensure_ascii=False)
+    check("플레이어 계획은 '배운 것'에 안 넣음 (일지 #17)", memory.validate_learn(raw, m4, said, ["플레이어는 디콘을 도우러 갈 계획이다."]) == [])
+    check("'디콘'으로 써도 디컨 지식 찾기", "디컨" in [e.title for _, e in knowledge.Knowledge().search("디콘을 도우러 갈거야")])
+    recent = ["파워아머 탑승했구나. 핵융합 코어는 괜찮아?"]
+    check("완전히 같은 말은 전부 빠짐 → 조용히", chat.drop_repeated_sentences("파워아머 탑승했구나. 핵융합 코어는 괜찮아?", recent) == "")
     check("끝이 잘린 문장 잡기", chat.is_broken("그쪽은 데빌도 있었?") and not chat.is_broken("데빌도 있었어?"))
     kb = knowledge.Knowledge()
     check("러스트 데빌 지식 찾기", "러스트 데빌" in [e.title for _, e in kb.search("데빌도 있었어?")])

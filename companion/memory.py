@@ -176,7 +176,10 @@ def should_extract(player_text: str) -> bool:
     return True
 
 
-def validate_learn(raw: str, memory: Memory, player_text: str) -> list[str]:
+PLAN_WORDS = ("계획", "갈 거", "할 거", "하려고", "도우러", "가려고")  # 플레이어의 계획은 세상 이야기가 아니다
+
+
+def validate_learn(raw: str, memory: Memory, player_text: str, adds: list[str] | None = None) -> list[str]:
     """플레이어가 알려 준 세상 이야기만 받는다: 플레이어 말에 근거가 있고, 이미 배운 것이 아니어야 한다."""
     try:
         data = json.loads(raw)
@@ -193,6 +196,10 @@ def validate_learn(raw: str, memory: Memory, player_text: str) -> list[str]:
             continue
         if grounding(text, player_text) < MIN_GROUNDING_LEARN:
             continue
+        if any(w in text for w in PLAN_WORDS):
+            continue  # "디콘을 도우러 갈 계획이다" 같은 건 플레이어 기억 쪽이다 (일지 #17)
+        if adds and any(_similar(text, a) for a in adds):
+            continue  # 같은 내용이 플레이어 기억으로 이미 들어감
         if any(_similar(text, f.text) for f in memory.learned) or any(_similar(text, o) for o in out):
             continue
         out.append(text)
