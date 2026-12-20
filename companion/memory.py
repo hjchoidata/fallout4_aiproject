@@ -228,6 +228,14 @@ def validate(raw: str, memory: Memory, player_text: str | None = None) -> tuple[
         rg = _content_grams(by_id[rid])
         if any(rg and len(rg & _content_grams(a)) / len(rg) >= 0.2 for a in adds):
             safe_removes.append(rid)
+    # 지운 것과 거의 같은 걸 다시 넣는 경우(예: "구울을 싫어한다" → 지우고 → 같은 문장 추가)는 둘 다 취소
+    def near_same(a: str, b: str) -> bool:  # 양쪽이 거의 같은 문장 (한쪽이 다른 쪽을 포함하는 것과는 구분)
+        ga, gb = _content_grams(a), _content_grams(b)
+        return bool(ga and gb) and len(ga & gb) / len(ga | gb) >= 0.8
+    same = [a for a in adds if any(near_same(a, by_id[r]) for r in safe_removes)]
+    if same:
+        adds = [a for a in adds if a not in same]
+        safe_removes = [r for r in safe_removes if not any(near_same(by_id[r], a) for a in same)]
     return adds, safe_removes[:MAX_REMOVES]
 
 

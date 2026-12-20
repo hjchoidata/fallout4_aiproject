@@ -40,6 +40,7 @@ SUMMARY_FILE = F4SE_DIR / "FalloutAICompanion_summary.md"
 SAY_FILE = F4SE_DIR / "FalloutAICompanion_say.txt"
 CHAT_LOG = F4SE_DIR / "FalloutAICompanion_chat.jsonl"
 MEMORY_FILE = F4SE_DIR / "FalloutAICompanion_memory.json"
+STATE_FILE = F4SE_DIR / "FalloutAICompanion_companion.json"  # 동료 자신의 상태 (이름, 말투)
 PROFILE_FILE = REPO_DIR / "companion" / "player_profile.md"
 PERSONA_FILE = REPO_DIR / "companion" / "persona.md"
 OLLAMA_URL = "http://localhost:11434/api/chat"
@@ -111,8 +112,41 @@ def recent_events_text(limit: int = 25) -> str:
     return "\n".join(out)
 
 
+def load_state() -> dict:
+    try:
+        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_state(state: dict) -> None:
+    F4SE_DIR.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+# "네 이름은 ○○ 이라고 하자", "너는 이제 하늘이야", "니 이름을 OO로 할게"
+NAMING = re.compile(r"(네|너의|니|너)\s*(이름|이름을|이름은)\s*(은|을)?\s*['\"]?([^\s'\".,!?]+?)['\"]?\s*(이?라고|으?로|이야|야|이다)")
+
+
+def find_given_name(text: str) -> str | None:
+    """플레이어가 동료에게 이름을 지어 주는 말이면 그 이름을 돌려준다."""
+    m = NAMING.search(text)
+    return m.group(4) if m else None
+
+
+def state_text(state: dict) -> str:
+    lines = []
+    if state.get("name"):
+        lines.append(f"- 네 이름: **{state['name']}** (플레이어가 지어 준 이름. 기억을 잃은 너에게 이 시대에서 생긴 첫 이름이다)")
+    else:
+        lines.append("- 네 이름: 아직 없다. 플레이어가 지어 주길 기다린다.")
+    if state.get("speech") == "존댓말":
+        lines.append("- 말투: 플레이어가 원해서 **존댓말**로 말한다. (캐릭터 설정의 '반말' 대신 이것을 따른다)")
+    return "\n".join(lines)
+
+
 def build_system_prompt(knowledge_text: str = "", memory_text: str = "") -> str:
-    persona = read_text(PERSONA_FILE, "(설정 없음)")
+    persona = read_text(PERSONA_FILE, "(설정 없음)") + "\n\n## 지금 너의 상태\n" + state_text(load_state())
     profile = read_text(PROFILE_FILE, "(프로필 없음)")
     summary = read_text(SUMMARY_FILE, "(아직 요약 없음. companion\\summarize.py를 실행하면 생긴다)")
     return f"""너는 폴아웃4 세계(커먼웰스)에서 플레이어와 함께 다니는 동료다. 아래 캐릭터 설정대로 말한다.
@@ -140,7 +174,7 @@ def build_system_prompt(knowledge_text: str = "", memory_text: str = "") -> str:
 - 너는 게임 속 인물이다. AI, 모델, 프롬프트, 기록 파일 같은 말은 하지 않는다.
 - 플레이어를 '플레이어'라고 부르지 말고 '너'(또는 지어 준 이름)로 부른다.
 - 프로필에 있는 게임 밖 정보(Fallout 4, 플레이 시간, 시리즈, 모드)는 절대 말하지 않는다. 그건 네가 알 수 없는 것이다. 게임 속에서 함께 겪었거나 플레이어가 너에게 직접 말한 것으로만 이야기한다.
-- 반말로, 1~3문장으로 짧게 말한다. 높임말을 섞지 않는다.
+- 1~3문장으로 짧게 말한다. 말투는 '지금 너의 상태'의 말투를 따르고(없으면 반말), 한 말 안에서 반말과 높임말을 섞지 않는다.
 - 위의 기록과 프로필에 있는 사실만 '기억'으로 말한다. 기록에 없는 일을 함께 겪은 것처럼 지어내지 않는다.
 - 모르는 건 모른다고 하거나 되묻는다.
 - 무기·장소·사람 이름은 기록에 적힌 철자 그대로 쓴다.
@@ -206,6 +240,26 @@ def too_similar(a: str, b: str) -> bool:
     return overlap >= 0.6 or same_question
 
 
+def split_sentences(text: str) -> list[str]:
+    return [x.strip() for x in re.split(r"(?<=[^A-Z][.!?…])\s+", text.strip()) if x.strip()]
+
+
+def _jaccard(a: str, b: str) -> float:
+    ga = {a[i:i + 2] for i in range(len(a) - 1)}
+    gb = {b[i:i + 2] for i in range(len(b) - 1)}
+    return len(ga & gb) / len(ga | gb) if ga and gb else 0.0
+
+
+def drop_repeated_sentences(answer: str, recent: list[str]) -> str:
+    """최근 동료 말에 이미 나온 문장(거의 같은 것 포함)은 이번 말에서 뺀다.
+    예: 매 대답 끝에 붙던 "Thunderbolt로 잘 싸우네." (일지 #15)"""
+    norm = lambda t: re.sub(r"[\s.!?…,~]", "", t)
+    old = [norm(x) for r in recent for x in split_sentences(r)]
+    kept = [x for x in split_sentences(answer)
+            if not any(norm(x) == o or (len(norm(x)) >= 6 and _jaccard(norm(x), o) >= 0.7) for o in old)]
+    return " ".join(kept)
+
+
 def split_for_hud(text: str, max_len: int = HUD_LINE_MAX) -> list[str]:
     """화면 알림에 맞게 문장 단위로 자르고, 그래도 길면 띄어쓰기 기준으로 자른다."""
     text = re.sub(r"\s+", " ", text).strip()
@@ -249,6 +303,7 @@ class ChatWindow:
         self.history: list[dict] = []
         self.busy = False
         self.llm_lock = threading.Lock()  # 플레이어 대화와 '먼저 말 걸기'가 동시에 모델을 부르지 않게
+        self.fight_angle = 0              # 전투 뒤 말할 각도를 돌려 가며 고른다 (일지 #15)
 
         self.root = tk.Tk()
         self.root.title("AI 동료")
@@ -329,6 +384,16 @@ class ChatWindow:
             else:
                 self.write("시스템", f"{m.group(1)}번 기억은 없어요. /기억 으로 번호를 확인하세요.")
             return
+        m = re.fullmatch(r"/이름 (.+)", text)
+        if m:
+            state = load_state(); state["name"] = m.group(1).strip(); save_state(state)
+            self.write("시스템", f"동료 이름: {state['name']}")
+            return
+        m = re.fullmatch(r"/말투 (반말|존댓말)", text)
+        if m:
+            state = load_state(); state["speech"] = m.group(1); save_state(state)
+            self.write("시스템", f"동료 말투: {m.group(1)}")
+            return
         m = re.fullmatch(r"/되살려 ?(\d+)", text)
         if m:
             fact = self.memory.restore(int(m.group(1)))
@@ -352,7 +417,8 @@ class ChatWindow:
             return
         self.write("시스템", "명령어:\n/기억 — 기억 목록\n/잊어 번호 — 그 기억 지우기 (휴지통으로)\n"
                            "/휴지통 — 지운 기억 보기\n/되살려 번호 — 지운 기억 되살리기\n"
-                           "/기억해 내용 — 직접 기억시키기 (예: /기억해 굿네이버에 갈 계획이다)\n/도움 — 이 안내")
+                           "/기억해 내용 — 직접 기억시키기 (예: /기억해 굿네이버에 갈 계획이다)\n"
+                           "/이름 이름 — 동료 이름 정하기\n/말투 반말 또는 /말투 존댓말 — 동료 말투 바꾸기\n/도움 — 이 안내")
 
     def speak_first(self, situation: Situation) -> None:
         """게임에서 일어난 일을 보고 동료가 먼저 한마디 한다."""
@@ -362,9 +428,20 @@ class ChatWindow:
             knowledge_text = "\n\n".join(f"### {e.title}\n{e.body}" for _, e in hits)
             recent = self.recent_companion_lines()
             recent_text = "\n".join(f"- {r}" for r in recent) or "- (없음)"
+            angle = ""
+            if situation.kind == "fight_over":
+                angles = [
+                    "상대한 적이 어떤 존재였는지 (무기 이름은 말하지 않는다)",
+                    "싸운 장소에 대한 느낌 (무기 이름은 말하지 않는다)",
+                    "이 싸움을 보며 네가 이 시대의 전투에 대해 새로 배운 것이나 느낀 것 (무기 이름은 말하지 않는다)",
+                    "이제 어떻게 할지 짧은 제안 (무기 이름은 말하지 않는다)",
+                ]
+                angle = angles[self.fight_angle % len(angles)]
+                self.fight_angle += 1
             prompt = (
                 f"(상황: {situation.description})\n"
-                "이 상황을 보고 동료로서 플레이어에게 먼저 짧게 한마디 해라. 1~2문장, 반말.\n"
+                "이 상황을 보고 동료로서 플레이어에게 먼저 짧게 한마디 해라. 1~2문장.\n"
+                + (f"- 이번에는 특히 **{angle}**에 대해 말한다.\n" if angle else "") +
                 "- 반드시 이 상황(장소·전투·무기·인물) 자체에 대해 말한다. 다른 시간에 있었던 일을 끌어오지 않는다.\n"
                 "- 상황 설명과 위의 지식에 없는 일은 지어내지 않는다.\n"
                 "- 아래는 네가 최근에 한 말이다. 같은 문장 틀(예: '○○로 N명 처치했구나')이나 같은 질문(예: 탄약)을 반복하지 말고 다른 각도로 말한다.\n"
@@ -382,6 +459,7 @@ class ChatWindow:
                     messages += [{"role": "assistant", "content": answer},
                                  {"role": "user", "content": f"방금 말은 네가 전에 한 말('{similar}')과 너무 비슷하다. 다른 내용과 다른 문장 틀로 다시 한마디 해라."}]
                     answer = clean_foreign(ask_ollama(self.model, messages, think=False))
+                answer = drop_repeated_sentences(answer, recent) or answer
             except (urllib.error.URLError, TimeoutError):
                 return
 
@@ -400,8 +478,16 @@ class ChatWindow:
         return [m["content"] for m in self.history if m["role"] == "assistant"][-n:]
 
     def reply(self, text: str) -> None:
+        name = find_given_name(text)
+        if name:
+            state = load_state()
+            state["name"] = name
+            save_state(state)
+            self.root.after(0, self.write, "시스템", f"동료 이름을 '{name}'(으)로 정했어요")
         with self.llm_lock:
             self._reply(text)
+        if name:
+            return  # 이름 짓기는 동료 자신의 일이라 플레이어 기억으로 정리하지 않는다
         # 대답이 끝난 뒤, 이번 말에서 기억할 게 있는지 조용히 정리한다
         if should_extract(text):
             last_companion = self.recent_companion_lines(2)
@@ -442,7 +528,14 @@ class ChatWindow:
             messages.append({"role": "user", "content": text})
             think = needs_thinking(text)
             answer = clean_foreign(ask_ollama(self.model, messages, think=think))
-            if is_polite(answer):  # 높임말이 섞이면 한 번 다시 시킨다
+            recent = self.recent_companion_lines()
+            trimmed = drop_repeated_sentences(answer, recent)
+            if not trimmed:  # 전부 했던 말이면 다시 시킨다
+                messages += [{"role": "assistant", "content": answer},
+                             {"role": "user", "content": "방금 말은 전에 한 말을 되풀이했다. 플레이어의 말에 새로 대답해라."}]
+                trimmed = drop_repeated_sentences(clean_foreign(ask_ollama(self.model, messages, think=False)), recent)
+            answer = trimmed or answer
+            if load_state().get("speech") != "존댓말" and is_polite(answer):  # 반말 캐릭터인데 높임말이 섞이면 다시
                 messages += [{"role": "assistant", "content": answer},
                              {"role": "user", "content": "방금 말에 높임말(저는, ~요, ~습니다)이 섞였다. 같은 내용을 반말로만 다시 말해라."}]
                 answer = clean_foreign(ask_ollama(self.model, messages, think=False))

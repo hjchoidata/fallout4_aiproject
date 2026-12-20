@@ -51,6 +51,15 @@ def test_chat_helpers() -> None:
     print("[대화 보조 기능]")
     check("높임말 섞임 잡기", chat.is_polite("저는... 기억이 잘 나지 않아.") and chat.is_polite("이름을 지어 주세요."))
     check("반말은 통과", not chat.is_polite("이름은 네가 지어줘. 내 기억이 맞다면 저기가 굿네이버야."))
+    recent = ["그렇다. Thunderbolt로 빠르게 처리했구나. 끝났으면 쉬는 게 좋아.",
+              "내가 신스야. 하지만 네가 날 어리다고 생각하니? 난 네가 더 어리다고 생각해. Thunderbolt로 잘 싸우네."]
+    got = chat.drop_repeated_sentences("내가 미래에서 왔거든. 네가 그런 걸 몰라. 난 네가 더 어리다고 생각해. Thunderbolt로 잘 싸우네.", recent)
+    check("되풀이한 문장만 빼기 (일지 #15)", got == "내가 미래에서 왔거든. 네가 그런 걸 몰라.", got)
+    check("새 문장은 그대로", chat.drop_repeated_sentences("에이다는 로봇이잖아.", recent) == "에이다는 로봇이잖아.")
+    for said, want in [("네 이름은 ○○ 이라고 하자.", "○○"), ("니 이름을 하늘으로 할게", "하늘"),
+                       ("너 이름은 레오야", "레오"), ("내 이름은 zaku야", None), ("이름이 뭐야?", None)]:
+        got = chat.find_given_name(said)
+        check(f"이름 짓기 인식: '{said}' → {want}", got == want, str(got))
     check("한자 지우기", chat.clean_foreign("좀 잡아봤竟?") == "좀 잡아봤?")
     check("반복 대사 잡기", chat.too_similar("The Spitter로 8명 처치했구나. 전설적인 레이더도 잡았어?",
                                           "The Spitter로 6명 처치했구나. 탄약 다 썼어?"))
@@ -86,6 +95,12 @@ def test_memory() -> None:
     adds, _ = memory.validate(json.dumps({"add": ["플레이어는 싫어하는 것이 무엇인지 물어본다."], "remove": []},
                                          ensure_ascii=False), m)
     check("'물어본다'는 기억으로 안 받음", adds == [], str(adds))
+
+    m3 = memory.Memory(Path("/nonexistent/memory3.json"))
+    m3.facts = []
+    m3.add("플레이어는 구울을 싫어한다.", "요새는 슈퍼뮤턴트보다 구울이 더 싫어")
+    churn = json.dumps({"add": ["플레이어는 구울을 싫어한다."], "remove": [1]}, ensure_ascii=False)
+    check("같은 기억을 지우고 다시 넣는 헛수고 막기", memory.validate(churn, m3, "달려드는 구울을 다 지져버렸지") == ([], []))
 
     print("[장기 기억 검사: 일지 #14 사고 재현]")
     m2 = memory.Memory(Path("/nonexistent/memory2.json"))
