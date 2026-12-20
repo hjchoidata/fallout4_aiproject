@@ -124,7 +124,7 @@ def save_state(state: dict) -> None:
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-# "네 이름은 ○○ 이라고 하자", "너는 이제 하늘이야", "니 이름을 OO로 할게"
+# "네 이름은 OO 이라고 하자", "너 이름은 OO야", "니 이름을 OO로 할게"
 NAMING = re.compile(r"(네|너의|니|너)\s*(이름|이름을|이름은)\s*(은|을)?\s*['\"]?([^\s'\".,!?]+?)['\"]?\s*(이?라고|으?로|이야|야|이다)")
 
 
@@ -410,7 +410,7 @@ class ChatWindow:
                 self.write("시스템", f"{m.group(1)}번은 휴지통에 없어요. /휴지통 으로 확인하세요.")
             return
         if text in ("/배운것", "/배운 것"):
-            self.write("시스템", "○○이 너에게 배운 것 (/잊어 번호 로 지울 수 있음):\n".replace("○○", load_state().get("name") or "동료") + self.memory.learned_list())
+            self.write("시스템", f"{load_state().get('name') or '동료'}이(가) 너에게 배운 것 (/잊어 번호 로 지울 수 있음):\n" + self.memory.learned_list())
             return
         if text == "/휴지통":
             self.write("시스템", "지운 기억 (되살리려면 /되살려 번호):\n" + self.memory.trash_list())

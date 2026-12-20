@@ -42,7 +42,7 @@ def test_knowledge() -> None:
     for q, want in cases.items():
         got = [e.title for _, e in kb.search(q)]
         check(f"'{q}' → {want}", want in got, f"찾은 것: {got}")
-    for q in ("안녕?", "오늘 날씨 좋다", "오늘 좀 피곤하다", "안녕 ○○"):
+    for q in ("안녕?", "오늘 날씨 좋다", "오늘 좀 피곤하다", "안녕 레오"):
         got = [e.title for _, e in kb.search(q)]
         check(f"'{q}' → 지식 없음", not got, f"찾은 것: {got}")
     got = [e.title for _, e in kb.search("너는 어떤 무기를 사용해?")]
@@ -63,12 +63,12 @@ def test_chat_helpers() -> None:
     got = chat.drop_repeated_sentences("내가 미래에서 왔거든. 네가 그런 걸 몰라. 난 네가 더 어리다고 생각해. Thunderbolt로 잘 싸우네.", recent)
     check("되풀이한 문장만 빼기 (일지 #15)", got == "내가 미래에서 왔거든. 네가 그런 걸 몰라.", got)
     check("새 문장은 그대로", chat.drop_repeated_sentences("에이다는 로봇이잖아.", recent) == "에이다는 로봇이잖아.")
-    for said, want in [("네 이름은 ○○ 이라고 하자.", "○○"), ("니 이름을 하늘으로 할게", "하늘"),
+    for said, want in [("네 이름은 Leo 라고 하자.", "Leo"), ("니 이름을 하늘로 할게", "하늘"),
                        ("너 이름은 레오야", "레오"), ("내 이름은 zaku야", None), ("이름이 뭐야?", None)]:
         got = chat.find_given_name(said)
         check(f"이름 짓기 인식: '{said}' → {want}", got == want, str(got))
     check("존댓말 모드: 반말 섞임 잡기", chat.is_casual("알겠습니다. Thunderbolt로 잘 싸우네."))
-    check("존댓말 모드: 존댓말은 통과", not chat.is_casual("알겠습니다, zaku님. 저 구울들은 제가 맡을게요! ○○이요?"))
+    check("존댓말 모드: 존댓말은 통과", not chat.is_casual("알겠습니다, zaku님. 저 구울들은 제가 맡을게요! Leo요?"))
     check("한자 지우기", chat.clean_foreign("좀 잡아봤竟?") == "좀 잡아봤?")
     check("반복 대사 잡기", chat.too_similar("The Spitter로 8명 처치했구나. 전설적인 레이더도 잡았어?",
                                           "The Spitter로 6명 처치했구나. 탄약 다 썼어?"))
