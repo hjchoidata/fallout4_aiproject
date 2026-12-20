@@ -86,6 +86,7 @@ EXTRACT_PROMPT = """너는 폴아웃4 동료 NPC의 '기억 정리' 담당이다
 
 기억할 것: 플레이어의 취향, 플레이 습관, 장비·진영에 대한 생각, 지금 하고 있는 일이나 계획, 싫어하는 것, 이름 등 다음에도 쓸 만한 것.
 기억하지 않을 것: 인사, 맞장구, 지금 이 순간에만 해당하는 감탄("정신없어"), 동료에 대한 질문, 게임 세계의 일반 지식, 추측.
+**질문은 사실이 아니다.** "내가 싫어하는 게 뭐지?"처럼 묻기만 한 말에서는 아무것도 기억하지 않는다. ("플레이어는 ~을 물어본다" 같은 기억을 만들지 않는다)
 
 규칙:
 - 플레이어가 **직접 말한 것만** 쓴다. 추측해서 덧붙이지 않는다.
@@ -108,9 +109,20 @@ EXTRACT_PROMPT = """너는 폴아웃4 동료 NPC의 '기억 정리' 담당이다
 """
 
 
+# 기억을 묻거나 확인하는 질문 (예: "내가 싫어하는 게 뭐지?") → 새로 기억할 게 없다
+RECALL_QUESTION = re.compile(r"(뭐|무엇|뭘|어디|누구|언제|어떤|몇)\S*.*(지|야|였지|더라|니|냐|까)?\s*\?*$")
+# 모델이 '질문했다는 사실'을 기억으로 만들어 낸 경우 (일지 #13)
+NOT_A_FACT = ("물어본다", "물어봤다", "묻는다", "질문한다", "질문했다", "궁금해한다", "궁금해했다")
+
+
 def should_extract(player_text: str) -> bool:
     text = player_text.strip()
-    return len(text) >= 6 and not TRIVIAL.match(text)
+    if len(text) < 6 or TRIVIAL.match(text):
+        return False
+    if text.endswith("?") or text.endswith("지") or text.endswith("더라"):
+        if RECALL_QUESTION.search(text) and re.search(r"(내가|나는|난|내)\s*", text):
+            return False  # 나에 대해 기억하는 걸 묻는 질문
+    return True
 
 
 def extract(model: str, memory: Memory, player_text: str, companion_text: str) -> tuple[list[str], list[int], str]:
@@ -155,6 +167,8 @@ def validate(raw: str, memory: Memory) -> tuple[list[str], list[int]]:
         text = text.strip().strip('"')
         if not text.startswith("플레이어"):
             continue  # 플레이어에 대한 사실이 아님
+        if any(w in text for w in NOT_A_FACT):
+            continue  # 질문했다는 것 자체는 사실이 아님
         if len(text) > MAX_FACT_LEN or len(text) < 8:
             continue
         kept = [f.text for f in memory.facts if f.id not in removes]

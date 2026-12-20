@@ -77,6 +77,13 @@ def test_memory() -> None:
     check("동료 자신에 대한 말은 버림", not any("동료" in a for a in adds))
     check("JSON 아니면 무시", memory.validate("not json", m) == ([], []))
     check("맞장구는 정리 안 함", not memory.should_extract("응") and not memory.should_extract("다 잡았어"))
+    check("기억을 묻는 질문은 정리 안 함", not memory.should_extract("내가 싫어하는게 뭐지?")
+          and not memory.should_extract("내가 어디 가려고 했더라"))
+    check("자기 이야기는 정리함", memory.should_extract("다음엔 굿네이버 가 볼거야")
+          and memory.should_extract("난 정착지 꾸미는게 너무 귀찮아"))
+    adds, _ = memory.validate(json.dumps({"add": ["플레이어는 싫어하는 것이 무엇인지 물어본다."], "remove": []},
+                                         ensure_ascii=False), m)
+    check("'물어본다'는 기억으로 안 받음", adds == [], str(adds))
 
 
 def test_proactive_replay() -> None:
