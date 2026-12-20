@@ -39,6 +39,7 @@ class Memory:
     def __init__(self, path: Path):
         self.path = path
         self.facts: list[Fact] = []
+        self.trash: list[Fact] = []  # 지운 기억 (되살릴 수 있게 보관)
         self.next_id = 1
         self.load()
 
@@ -48,12 +49,14 @@ class Memory:
         except (OSError, json.JSONDecodeError):
             return
         self.facts = [Fact(**f) for f in data.get("facts", [])]
-        self.next_id = max((f.id for f in self.facts), default=0) + 1
+        self.trash = [Fact(**f) for f in data.get("trash", [])]
+        self.next_id = max((f.id for f in self.facts + self.trash), default=0) + 1
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"facts": [f.__dict__ for f in self.facts]}, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.write_text(json.dumps({"facts": [f.__dict__ for f in self.facts], "trash": [f.__dict__ for f in self.trash[-50:]]},
+                                  ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(self.path)
 
     def add(self, text: str, said: str) -> Fact:
@@ -67,8 +70,23 @@ class Memory:
     def remove(self, fact_id: int) -> Fact | None:
         for i, f in enumerate(self.facts):
             if f.id == fact_id:
-                return self.facts.pop(i)
+                removed = self.facts.pop(i)
+                self.trash.append(removed)
+                return removed
         return None
+
+    def restore(self, fact_id: int) -> Fact | None:
+        for i, f in enumerate(self.trash):
+            if f.id == fact_id:
+                fact = self.trash.pop(i)
+                self.facts.append(fact)
+                return fact
+        return None
+
+    def trash_list(self) -> str:
+        if not self.trash:
+            return "지운 기억이 없어요."
+        return "\n".join(f"{f.id}. {f.text}" for f in self.trash[-15:])
 
     def as_prompt(self) -> str:
         if not self.facts:
@@ -115,10 +133,16 @@ RECALL_QUESTION = re.compile(r"(뭐|무엇|뭘|어디|누구|언제|어떤|몇)\
 NOT_A_FACT = ("물어본다", "물어봤다", "묻는다", "질문한다", "질문했다", "궁금해한다", "궁금해했다")
 
 
+# "나에 대해 기억하는 거 다 말해 줘", "내 얘기 알려 줘" 같은 요청 (일지 #14)
+RECALL_REQUEST = re.compile(r"(나|내|저)\S*.*(기억|말해|알려|얘기해|이야기해)")
+
+
 def should_extract(player_text: str) -> bool:
     text = player_text.strip()
     if len(text) < 6 or TRIVIAL.match(text):
         return False
+    if RECALL_REQUEST.search(text):
+        return False  # 기억을 꺼내 달라는 요청에는 새로 기억할 게 없다
     if text.endswith("?") or text.endswith("지") or text.endswith("더라"):
         if RECALL_QUESTION.search(text) and re.search(r"(내가|나는|난|내)\s*", text):
             return False  # 나에 대해 기억하는 걸 묻는 질문
@@ -144,11 +168,30 @@ def extract(model: str, memory: Memory, player_text: str, companion_text: str) -
     req = urllib.request.Request(OLLAMA_URL, data=body, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=120) as resp:
         raw = json.loads(resp.read().decode("utf-8"))["message"]["content"]
-    adds, removes = validate(raw, memory)
+    adds, removes = validate(raw, memory, player_text)
     return adds, removes, raw
 
 
-def validate(raw: str, memory: Memory) -> tuple[list[str], list[int]]:
+MIN_GROUNDING = 0.3   # 새 기억의 핵심 낱말 조각 중 이만큼은 플레이어가 실제로 한 말에 있어야 한다
+MAX_REMOVES = 2       # 한 번에 지울 수 있는 기억 수
+
+
+def _content_grams(text: str) -> set[str]:
+    """'플레이어는', 문장 끝(~한다/~이다) 같은 틀을 빼고 내용만 두 글자 조각으로."""
+    t = re.sub(r"^플레이어(는|가|의)?", "", text.strip())
+    t = re.sub(r"(한다|이다|있다|없다|했다|된다|않는다|싶어한다|하는 편이다|편이다)\.?$", "", t.strip())
+    t = re.sub(r"[\s.,!?~]+", "", t)
+    return {t[i:i + 2] for i in range(len(t) - 1)}
+
+
+def grounding(fact: str, player_text: str) -> float:
+    """기억이 플레이어의 실제 말에 얼마나 근거하는지 (0~1)."""
+    fg = _content_grams(fact)
+    pg = {re.sub(r"\s+", "", player_text)[i:i + 2] for i in range(len(re.sub(r"\s+", "", player_text)) - 1)}
+    return len(fg & pg) / len(fg) if fg else 0.0
+
+
+def validate(raw: str, memory: Memory, player_text: str | None = None) -> tuple[list[str], list[int]]:
     """모델의 답을 믿지 않고 검사한다. 형식이 틀리거나 이상한 건 버린다."""
     try:
         data = json.loads(raw)
@@ -171,11 +214,21 @@ def validate(raw: str, memory: Memory) -> tuple[list[str], list[int]]:
             continue  # 질문했다는 것 자체는 사실이 아님
         if len(text) > MAX_FACT_LEN or len(text) < 8:
             continue
+        if player_text is not None and grounding(text, player_text) < MIN_GROUNDING:
+            continue  # 플레이어가 하지 않은 말 (예: 동료의 목적을 플레이어의 일로 착각)
         kept = [f.text for f in memory.facts if f.id not in removes]
         if any(_similar(text, k) for k in kept + adds):
             continue  # 이미 아는 것
         adds.append(text)
-    return adds, removes
+
+    # 지우기는 '새 기억과 같은 주제'일 때만, 한 번에 최대 2개. 새 기억 없이 지우기만 하는 건 막는다.
+    by_id = {f.id: f.text for f in memory.facts}
+    safe_removes = []
+    for rid in removes:
+        rg = _content_grams(by_id[rid])
+        if any(rg and len(rg & _content_grams(a)) / len(rg) >= 0.2 for a in adds):
+            safe_removes.append(rid)
+    return adds, safe_removes[:MAX_REMOVES]
 
 
 def _similar(a: str, b: str) -> bool:

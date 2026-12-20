@@ -73,7 +73,7 @@ def test_memory() -> None:
                 "플레이어는 레일로드 일을 막 시작했다."],
         "remove": [1, 99, "x"],
     }, ensure_ascii=False)
-    adds, removes = memory.validate(raw, m)
+    adds, removes = memory.validate(raw, m, "난 파워아머 안타 앞이 잘 안보여서. 레일로드 일을 막 시작했어")
     check("어긋나는 기억 삭제만 통과", removes == [1], str(removes))
     check("새 사실 2개만 통과", len(adds) == 2, str(adds))
     check("동료 자신에 대한 말은 버림", not any("동료" in a for a in adds))
@@ -86,6 +86,31 @@ def test_memory() -> None:
     adds, _ = memory.validate(json.dumps({"add": ["플레이어는 싫어하는 것이 무엇인지 물어본다."], "remove": []},
                                          ensure_ascii=False), m)
     check("'물어본다'는 기억으로 안 받음", adds == [], str(adds))
+
+    print("[장기 기억 검사: 일지 #14 사고 재현]")
+    m2 = memory.Memory(Path("/nonexistent/memory2.json"))
+    m2.facts = []
+    m2.add("플레이어는 슈퍼 뮤턴트를 싫어한다.", "난 슈퍼뮤턴트가 싫어")
+    m2.add("플레이어는 굿네이버에 갈 계획이다.", "다음엔 굿네이버 가 볼거야")
+    m2.add("플레이어는 정착지 꾸미는 것을 귀찮아한다.", "난 정착지 꾸미는게 너무 귀찮아")
+    said = "나에 대해 기억하는거 다 말해 줘"
+    check("기억을 꺼내 달라는 요청은 정리 안 함", not memory.should_extract(said))
+    bad = json.dumps({"add": ["플레이어는 전쟁을 막기 위한 준비를 하고 있다."], "remove": [1, 2, 3]}, ensure_ascii=False)
+    adds, removes = memory.validate(bad, m2, said)
+    check("말하지 않은 사실은 안 받음", adds == [], str(adds))
+    check("새 기억 없이 지우기만 하는 건 막음", removes == [], str(removes))
+    good = json.dumps({"add": ["플레이어는 요즘 슈퍼 뮤턴트보다 구울을 더 싫어한다."], "remove": [1, 2]}, ensure_ascii=False)
+    adds, removes = memory.validate(good, m2, "사실 요즘은 슈퍼 뮤턴트보다 구울이 더 싫어")
+    check("어긋나는 같은 주제 기억만 지움", removes == [1], str(removes))
+    check("근거 있는 새 기억은 받음", len(adds) == 1, str(adds))
+    for said_ok, fact in [("다음엔 굿네이버 가 볼거야", "플레이어는 굿네이버에 갈 계획이다."),
+                          ("난 정착지 꾸미는게 너무 귀찮아", "플레이어는 정착지 꾸미는 것을 귀찮아한다."),
+                          ("난 파워아머 안타 앞이 잘 안보여서", "플레이어는 앞이 잘 안 보여서 파워아머를 잘 타지 않는다.")]:
+        check(f"근거 점수 통과: {fact}", memory.grounding(fact, said_ok) >= memory.MIN_GROUNDING,
+              f"{memory.grounding(fact, said_ok):.2f}")
+    m2.remove(2)
+    check("지운 기억은 휴지통으로", any(f.id == 2 for f in m2.trash))
+    check("휴지통에서 되살리기", m2.restore(2) is not None and any(f.id == 2 for f in m2.facts))
 
 
 def test_proactive_replay() -> None:

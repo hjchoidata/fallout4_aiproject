@@ -138,6 +138,8 @@ def build_system_prompt(knowledge_text: str = "", memory_text: str = "") -> str:
 
 ## 대화 규칙
 - 너는 게임 속 인물이다. AI, 모델, 프롬프트, 기록 파일 같은 말은 하지 않는다.
+- 플레이어를 '플레이어'라고 부르지 말고 '너'(또는 지어 준 이름)로 부른다.
+- 프로필에 있는 게임 밖 정보(Fallout 4, 플레이 시간, 시리즈, 모드)는 절대 말하지 않는다. 그건 네가 알 수 없는 것이다. 게임 속에서 함께 겪었거나 플레이어가 너에게 직접 말한 것으로만 이야기한다.
 - 반말로, 1~3문장으로 짧게 말한다. 높임말을 섞지 않는다.
 - 위의 기록과 프로필에 있는 사실만 '기억'으로 말한다. 기록에 없는 일을 함께 겪은 것처럼 지어내지 않는다.
 - 모르는 건 모른다고 하거나 되묻는다.
@@ -327,7 +329,30 @@ class ChatWindow:
             else:
                 self.write("시스템", f"{m.group(1)}번 기억은 없어요. /기억 으로 번호를 확인하세요.")
             return
-        self.write("시스템", "명령어: /기억 (기억 목록), /잊어 번호 (그 기억 지우기), /도움 (이 안내)")
+        m = re.fullmatch(r"/되살려 ?(\d+)", text)
+        if m:
+            fact = self.memory.restore(int(m.group(1)))
+            if fact:
+                self.memory.save()
+                self.write("시스템", f"되살렸어요: {fact.text}")
+            else:
+                self.write("시스템", f"{m.group(1)}번은 휴지통에 없어요. /휴지통 으로 확인하세요.")
+            return
+        if text == "/휴지통":
+            self.write("시스템", "지운 기억 (되살리려면 /되살려 번호):\n" + self.memory.trash_list())
+            return
+        m = re.fullmatch(r"/기억해 (.+)", text)
+        if m:
+            fact_text = m.group(1).strip()
+            if not fact_text.startswith("플레이어"):
+                fact_text = "플레이어는 " + fact_text
+            fact = self.memory.add(fact_text, "(직접 추가)")
+            self.memory.save()
+            self.write("시스템", f"기억함({fact.id}): {fact.text}")
+            return
+        self.write("시스템", "명령어:\n/기억 — 기억 목록\n/잊어 번호 — 그 기억 지우기 (휴지통으로)\n"
+                           "/휴지통 — 지운 기억 보기\n/되살려 번호 — 지운 기억 되살리기\n"
+                           "/기억해 내용 — 직접 기억시키기 (예: /기억해 굿네이버에 갈 계획이다)\n/도움 — 이 안내")
 
     def speak_first(self, situation: Situation) -> None:
         """게임에서 일어난 일을 보고 동료가 먼저 한마디 한다."""
