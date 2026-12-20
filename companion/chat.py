@@ -141,7 +141,9 @@ def state_text(state: dict) -> str:
     else:
         lines.append("- 네 이름: 아직 없다. 플레이어가 지어 주길 기다린다.")
     if state.get("speech") == "존댓말":
-        lines.append("- 말투: 플레이어가 원해서 **존댓말**로 말한다. (캐릭터 설정의 '반말' 대신 이것을 따른다)")
+        lines.append("- 말투: 플레이어가 원해서 **존댓말**로 말한다. 모든 문장을 '~요' 또는 '~습니다'로 끝낸다. "
+                     "플레이어를 'zaku님'이라고 부른다. (캐릭터 설정의 '반말' 대신 이것을 따른다) "
+                     "볼트에서 깨어난 이 시대의 인간이자 자신을 거둬 준 사람에 대한 예의로, 신스인 네가 높여 부르는 것이다.")
     return "\n".join(lines)
 
 
@@ -471,6 +473,10 @@ class ChatWindow:
                     messages += [{"role": "assistant", "content": answer},
                                  {"role": "user", "content": "방금 말에 끝이 잘린 문장이 있다(예: '있었?'). 자연스러운 한국어로 다시 말해라."}]
                     answer = clean_foreign(ask_ollama(self.model, messages, think=False))
+                if load_state().get("speech") == "존댓말" and is_casual(answer):
+                    messages += [{"role": "assistant", "content": answer},
+                                 {"role": "user", "content": "방금 말에 반말이 섞였다. 존댓말로만 다시 말해라."}]
+                    answer = clean_foreign(ask_ollama(self.model, messages, think=False))
                 answer = drop_repeated_sentences(answer, recent) or answer
             except (urllib.error.URLError, TimeoutError):
                 return
@@ -553,7 +559,11 @@ class ChatWindow:
                              {"role": "user", "content": "방금 말은 전에 한 말을 되풀이했다. 플레이어의 말에 새로 대답해라."}]
                 trimmed = drop_repeated_sentences(clean_foreign(ask_ollama(self.model, messages, think=False)), recent)
             answer = trimmed or answer
-            if load_state().get("speech") != "존댓말" and is_polite(answer):  # 반말 캐릭터인데 높임말이 섞이면 다시
+            if load_state().get("speech") == "존댓말" and is_casual(answer):  # 존댓말 모드인데 반말이 섞이면 다시
+                messages += [{"role": "assistant", "content": answer},
+                             {"role": "user", "content": "방금 말에 반말이 섞였다. 같은 내용을 모든 문장 끝을 '~요/~습니다'로, 존댓말로만 다시 말해라."}]
+                answer = clean_foreign(ask_ollama(self.model, messages, think=False))
+            elif load_state().get("speech") != "존댓말" and is_polite(answer):  # 반말 캐릭터인데 높임말이 섞이면 다시
                 messages += [{"role": "assistant", "content": answer},
                              {"role": "user", "content": "방금 말에 높임말(저는, ~요, ~습니다)이 섞였다. 같은 내용을 반말로만 다시 말해라."}]
                 answer = clean_foreign(ask_ollama(self.model, messages, think=False))
@@ -601,6 +611,21 @@ def is_broken(text: str) -> bool:
 def is_polite(text: str) -> bool:
     """반말 캐릭터가 높임말을 섞었는지 (예: "저는... 기억이 잘 나지 않아")"""
     return bool(POLITE.search(text))
+
+
+POLITE_END = re.compile(r"(요|니다|니까|죠|세요|까요|군요|네요|데요)[.!?…~]*$")
+
+
+def is_casual(text: str) -> bool:
+    """존댓말 모드인데 반말 문장이 섞였는지. 문장 끝이 '~요/~니다/~죠' 등이 아니면 반말로 본다."""
+    for sentence in split_sentences(text):
+        core = sentence.strip().strip('"').strip()
+        core = re.sub(r",?\s*\S+님[.!?…~]*$", "", core).strip() or core  # 끝의 부름말("…, zaku님.")은 떼고 본다
+        if len(core) < 2 or re.fullmatch(r"[^가-힣]*", core):
+            continue  # 이름·감탄사만 있는 짧은 문장은 넘어간다
+        if not POLITE_END.search(core):
+            return True
+    return False
 
 
 FOREIGN_SCRIPT = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff]")  # 한자·일본 글자 (Qwen이 가끔 섞어 씀)
