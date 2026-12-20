@@ -84,8 +84,10 @@ $candidates += (Get-Command py -ErrorAction SilentlyContinue | ForEach-Object { 
 $py = $null
 foreach ($c in $candidates) {
     if (-not $c -or -not (Test-Path $c) -or $c -like "*WindowsApps*") { continue }
-    & $c -c "import tkinter" 2>$null
-    if ($LASTEXITCODE -eq 0) { $py = $c; break }
+    $ErrorActionPreference = "Continue"   # 시험 실행의 오류 출력 때문에 스크립트가 멈추지 않게
+    try { & $c -c "import tkinter" 2>&1 | Out-Null; $ok = ($LASTEXITCODE -eq 0) } catch { $ok = $false }
+    $ErrorActionPreference = "Stop"
+    if ($ok) { $py = $c; break }
 }
 if (-not $py) { throw "쓸 수 있는 python을 찾지 못했어요. Anaconda Prompt를 열고 tools\start.bat 을 실행해 보세요." }
 Write-Host "python: $py"
