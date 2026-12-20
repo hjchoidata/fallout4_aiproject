@@ -345,3 +345,15 @@
   - 6-4. 만남 퀘스트: 하늘의 섬광 → 추락 지점 → 기억을 잃고 쓰러진 신스 → 대화 → 동행
   - 6-5. 채팅 대사를 동료 머리 위 자막으로 (지금은 화면 왼쪽 위 알림)
 - 6단계가 끝나면 5단계(말로 행동 시키기: 따라와·기다려)를 실물 NPC에 붙인다.
+
+### 6-1·6-2 진행: 동료가 처음으로 게임 속에 나타남 (12/20)
+
+- Creation Kit 설치 → `Fallout4.esm`만 불러온 뒤 빈 플러그인 `FalloutAICompanion.esp` 저장 (ESL 가능 표시).
+- 새 NPC `FAC_Companion` (에디터 ID는 이름과 무관하게 고정, 게임 표시 이름은 임시로 '정체불명의 생존자'): HumanRace 여성, Essential·Unique, 레이저 무기 + 핵융합 전지, 기본 옷.
+  - 처음엔 레이저 무기 대신 `Aspiration_Weapon_…`(진짜 무기가 아닌 다른 종류의 아이템)을 골랐다가 `LaserGun`으로 교체.
+- 게임에서 켜기: `Fallout4Prefs.ini`에 `[Launcher] bEnableFileSelection=1` 추가, `%LOCALAPPDATA%\Fallout4\plugins.txt` 맨 아래에 `*FalloutAICompanion.esp`.
+  - 그 과정에서 게임이 1280×720 창으로 작게 뜸 → `[Display] iSize W/H`를 화면 해상도로.
+- **막힌 점**: 콘솔 `help FAC_Companion 4`가 아무것도 못 찾음. 폴아웃4는 실행 중에 대부분의 에디터 ID를 버리기 때문.
+  - **해결**: F4SE 플러그인이 게임 데이터가 준비되면 우리 `.esp`가 켜졌는지 확인하고, 그 안의 NPC 소환 번호를 로그·기록·화면 알림으로 알려 주게 함. (`동료 소환 번호: 16001732`)
+- `player.placeatme 16001732`로 **동료가 처음으로 게임 속에 나타남.**
+- 다음: 6-3 동료 기능(따라오기·대기·거래), 그다음 UFO 근처 배치 + 만남 퀘스트.
