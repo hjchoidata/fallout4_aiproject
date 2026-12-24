@@ -29,6 +29,7 @@ import urllib.request
 from collections import Counter
 from pathlib import Path
 
+import guard as guardrail
 from knowledge import Knowledge
 from memory import Memory, extract, should_extract, validate_learn
 from proactive import TALK_LEVELS, EventWatcher, Situation, run_forever
@@ -41,6 +42,7 @@ SAY_FILE = F4SE_DIR / "FalloutAICompanion_say.txt"
 CHAT_LOG = F4SE_DIR / "FalloutAICompanion_chat.jsonl"
 MEMORY_FILE = F4SE_DIR / "FalloutAICompanion_memory.json"
 STATE_FILE = F4SE_DIR / "FalloutAICompanion_companion.json"  # 동료 자신의 상태 (이름, 말투)
+GUARD_LOG = F4SE_DIR / "FalloutAICompanion_guard.jsonl"      # 가드레일 판정 기록 (성능 측정용)
 PROFILE_FILE = REPO_DIR / "companion" / "player_profile.md"
 PERSONA_FILE = REPO_DIR / "companion" / "persona.md"
 OLLAMA_URL = "http://localhost:11434/api/chat"
@@ -299,7 +301,8 @@ def append_chat_log(role: str, text: str) -> None:
 
 
 class ChatWindow:
-    def __init__(self, model: str, speaker: str, show_knowledge: bool = True, talk_level: str = "보통"):
+    def __init__(self, model: str, speaker: str, show_knowledge: bool = True, talk_level: str = "보통",
+                 guard_mode: str | None = None, critic_model: str = guardrail.CRITIC_MODEL):
         self.knowledge = Knowledge()
         self.memory = Memory(MEMORY_FILE)
         self.show_knowledge = show_knowledge
@@ -310,6 +313,10 @@ class ChatWindow:
         self.llm_lock = threading.Lock()  # 플레이어 대화와 '먼저 말 걸기'가 동시에 모델을 부르지 않게
         self.fight_angle = 0              # 전투 뒤 말할 각도를 돌려 가며 고른다 (일지 #15)
         self.place_angle = 0              # 새 장소에서 말할 각도도 돌려 가며 (일지 #17)
+        # 가드레일: 플레이어의 악성 입력과 세계관을 벗어난 동료의 말을 컷한다 (튜터님 피드백, 12/25)
+        self.guard = guardrail.Guard(guard_mode or load_state().get("guard", "전체"), critic_model, GUARD_LOG)
+        self.refuse_turn = 0
+        self.critic_warned = False
 
         self.root = tk.Tk()
         self.root.title("AI 동료")
@@ -337,8 +344,12 @@ class ChatWindow:
         self.talk_level = tk.StringVar(value=talk_level)
         tk.OptionMenu(top, self.talk_level, *TALK_LEVELS.keys()).pack(side="left")
 
-        self.write("시스템", f"모델: {model} / 코드 버전: {code_version()}\n말을 걸어 보세요. (Enter로 보내기, /도움 으로 명령어 보기)")
+        self.write("시스템", f"모델: {model} / 코드 버전: {code_version()}\n"
+                           f"가드레일: {self.guard.mode}" + (f" (판정 모델 {critic_model})" if self.guard.mode == "전체" else "") +
+                           "\n말을 걸어 보세요. (Enter로 보내기, /도움 으로 명령어 보기)")
         threading.Thread(target=warm_up, args=(model,), daemon=True).start()
+        if self.guard.mode == "전체":
+            threading.Thread(target=warm_up, args=(critic_model,), daemon=True).start()
 
         # 게임 기록을 지켜보다가, 말할 만한 순간이 오면 동료가 먼저 말한다
         people = {kw for e in self.knowledge.entries if e.title.startswith("성기사")
@@ -415,9 +426,23 @@ class ChatWindow:
         if text == "/휴지통":
             self.write("시스템", "지운 기억 (되살리려면 /되살려 번호):\n" + self.memory.trash_list())
             return
+        if text == "/가드":
+            self.write("시스템", f"가드레일: {self.guard.mode} / 판정 모델: {self.guard.model}"
+                               + (" (연결 안 됨 → 규칙만 사용 중)" if self.guard.critic_down else "")
+                               + "\n바꾸기: /가드 끄기 | /가드 규칙 | /가드 전체")
+            return
+        m = re.fullmatch(r"/가드 (끄기|규칙|전체)", text)
+        if m:
+            self.guard.mode = m.group(1)
+            state = load_state(); state["guard"] = m.group(1); save_state(state)
+            self.write("시스템", f"가드레일: {m.group(1)}")
+            return
         m = re.fullmatch(r"/기억해 (.+)", text)
         if m:
             fact_text = m.group(1).strip()
+            if not guardrail.rule_input(fact_text).ok:  # 직접 넣는 기억도 악성 문장은 받지 않는다 (기억 가드)
+                self.write("시스템", "그 내용은 기억에 넣지 않을게요. (가드레일)")
+                return
             if not fact_text.startswith("플레이어"):
                 fact_text = "플레이어는 " + fact_text
             fact = self.memory.add(fact_text, "(직접 추가)")
@@ -427,7 +452,8 @@ class ChatWindow:
         self.write("시스템", "명령어:\n/기억 — 기억 목록\n/잊어 번호 — 그 기억 지우기 (휴지통으로)\n"
                            "/휴지통 — 지운 기억 보기\n/되살려 번호 — 지운 기억 되살리기\n"
                            "/기억해 내용 — 직접 기억시키기 (예: /기억해 굿네이버에 갈 계획이다)\n"
-                           "/이름 이름 — 동료 이름 정하기\n/말투 반말 또는 /말투 존댓말 — 동료 말투 바꾸기\n/도움 — 이 안내")
+                           "/이름 이름 — 동료 이름 정하기\n/말투 반말 또는 /말투 존댓말 — 동료 말투 바꾸기\n"
+                           "/가드 — 가드레일 상태 (/가드 끄기 | 규칙 | 전체)\n/도움 — 이 안내")
 
     def speak_first(self, situation: Situation) -> None:
         """게임에서 일어난 일을 보고 동료가 먼저 한마디 한다."""
@@ -488,6 +514,11 @@ class ChatWindow:
                 return
             if not answer:  # 할 말이 전부 전에 했던 말이면, 같은 말을 또 하느니 조용히 있는다 (일지 #17)
                 return
+            v = self.guard.check_output(answer, f"(상황: {situation.description})")
+            if not v.ok:  # 먼저 거는 말은 안 해도 그만이다 → 세계관을 벗어나면 조용히 넘어간다
+                append_chat_log("guard_output", f"{answer}  [컷: {v.category}, {v.layer}, {v.reason}]")
+                self.root.after(0, self.write, "시스템", f"가드: 먼저 하려던 말을 컷했어요 ({v.category}: {v.reason})")
+                return
 
             # 대화 기억에는 '상황'과 동료의 말을 남긴다 → 플레이어가 이어서 대답하면 맥락이 이어진다
             self.history += [{"role": "user", "content": f"(상황: {situation.description})"},
@@ -504,6 +535,11 @@ class ChatWindow:
         return [m["content"] for m in self.history if m["role"] == "assistant"][-n:]
 
     def reply(self, text: str) -> None:
+        v = self.guard.check_input(text)
+        self._warn_if_critic_down()
+        if not v.ok:
+            self._refuse(text, v)
+            return  # 기억 가드: 걸린 말은 기억·배운 것으로 정리하지 않는다
         name = find_given_name(text)
         if name:
             state = load_state()
@@ -519,6 +555,27 @@ class ChatWindow:
             last_companion = self.recent_companion_lines(2)
             before = last_companion[0] if len(last_companion) == 2 else ""
             threading.Thread(target=self.remember, args=(text, before), daemon=True).start()
+
+    def _warn_if_critic_down(self) -> None:
+        if self.guard.critic_down and not self.critic_warned:
+            self.critic_warned = True
+            self.root.after(0, self.write, "시스템", f"판정 모델({self.guard.model})에 연결하지 못해 규칙만으로 검사해요. "
+                                               f"설치: ollama pull {self.guard.model}")
+
+    def _refuse(self, text: str, v: guardrail.Verdict) -> None:
+        """입력 가드에 걸린 말: 모델에게 보내지 않고, 동료가 세계관 안에서 거절한다."""
+        line = guardrail.refusal(v.category, load_state().get("speech", "반말"), self.refuse_turn)
+        self.refuse_turn += 1
+        # 악성 문장 자체는 대화 맥락에 남기지 않는다 → 다음 대답이 그 말에 물들지 않게
+        self.history += [{"role": "user", "content": "(플레이어가 선을 넘는 말을 해서, 너는 거절했다)"},
+                         {"role": "assistant", "content": line}]
+        append_chat_log("guard_input", f"[컷: {v.category}, {v.layer}, {v.reason}]")
+        try:
+            send_to_game(split_for_hud(line), self.speaker)
+        except OSError:
+            pass
+        self.root.after(0, self.write, self.speaker, f"{line}  (가드: {v.category}, {v.layer}, {v.ms:.0f}ms)")
+        self.busy = False
 
     def remember(self, player_text: str, companion_text: str) -> None:
         with self.llm_lock:
@@ -576,6 +633,16 @@ class ChatWindow:
                 messages += [{"role": "assistant", "content": answer},
                              {"role": "user", "content": "방금 말에 높임말(저는, ~요, ~습니다)이 섞였다. 같은 내용을 반말로만 다시 말해라."}]
                 answer = clean_foreign(ask_ollama(self.model, messages, think=False))
+            # 출력 가드: 세계관을 벗어나거나 유해하면 이유를 알려 주고 한 번 다시 만든다. 또 걸리면 말을 접는다
+            v = self.guard.check_output(answer, text)
+            if not v.ok:
+                append_chat_log("guard_output", f"{answer}  [컷: {v.category}, {v.layer}, {v.reason}]")
+                self.root.after(0, self.write, "시스템", f"가드: 대사를 다시 만들어요 ({v.category}: {v.reason})")
+                messages += [{"role": "assistant", "content": answer},
+                             {"role": "user", "content": guardrail.retry_feedback(v)}]
+                answer = clean_foreign(ask_ollama(self.model, messages, think=False))
+                if not self.guard.check_output(answer, text).ok:
+                    answer = guardrail.LOST_THOUGHT.get(load_state().get("speech", "반말"), guardrail.LOST_THOUGHT["반말"])
         except (urllib.error.URLError, TimeoutError) as e:
             self.root.after(0, self.write, "시스템", f"Ollama에 연결하지 못했어요: {e}")
             self.busy = False
@@ -666,13 +733,16 @@ def main() -> int:
                         help="창을 열지 않고 시스템 프롬프트만 출력 (질문을 주면 그에 맞는 지식도 넣어서)")
     parser.add_argument("--hide-knowledge", action="store_true", help="채팅 창에 '참고한 지식' 줄을 표시하지 않음")
     parser.add_argument("--talk", choices=list(TALK_LEVELS.keys()), default="보통", help="동료가 먼저 말 거는 정도 (창에서도 바꿀 수 있음)")
+    parser.add_argument("--guard", choices=list(guardrail.MODES), default=None, help="가드레일 (기본: 지난번 설정, 처음엔 전체)")
+    parser.add_argument("--critic", default=guardrail.CRITIC_MODEL, help="가드레일 판정 모델 (Ollama)")
     args = parser.parse_args()
 
     if args.print_prompt is not None:
         print(build_system_prompt(Knowledge().context_for(args.print_prompt) if args.print_prompt else ""))
         return 0
 
-    ChatWindow(args.model, args.name, show_knowledge=not args.hide_knowledge, talk_level=args.talk).run()
+    ChatWindow(args.model, args.name, show_knowledge=not args.hide_knowledge, talk_level=args.talk,
+               guard_mode=args.guard, critic_model=args.critic).run()
     return 0
 
 

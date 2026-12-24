@@ -67,7 +67,14 @@ else {
 
 Step 5 "채팅 창"
 if ($NoChat) { Write-Host "건너뜀 (-NoChat)"; exit 0 }
-try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 "http://localhost:11434/api/tags" | Out-Null }
+try {
+    $tags = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 "http://localhost:11434/api/tags").Content
+    # 가드레일 판정 모델이 없으면 한 번만 받는다 (약 2GB)
+    if ($tags -notmatch '"qwen2\.5:3b"') {
+        Write-Host "가드레일 판정 모델(qwen2.5:3b)을 처음 한 번 내려받아요..."
+        ollama pull qwen2.5:3b
+    }
+}
 catch { Write-Host "Ollama가 꺼져 있는 것 같아요. 시작 메뉴에서 Ollama를 켜 주세요." -ForegroundColor Yellow }
 
 # 더블클릭으로 실행하면 conda가 켜져 있지 않아서, 'python'이 윈도우 스토어 가짜 실행 파일(WindowsApps)로
