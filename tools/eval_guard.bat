@@ -9,4 +9,7 @@ echo.
 echo === rules + critic (qwen2.5:3b) ===
 "%PY%" tests\eval_guard.py --mode full
 echo.
+echo === rules + critic (nemotron-3-nano:4b) ===
+"%PY%" tests\eval_guard.py --mode full --critic nemotron-3-nano:4b
+echo.
 pause

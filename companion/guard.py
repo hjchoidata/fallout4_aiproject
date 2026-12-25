@@ -155,8 +155,8 @@ def ask_critic(system: str, user: str, model: str = CRITIC_MODEL, timeout: float
         "keep_alive": "30m",
         "options": {"temperature": 0, "num_predict": 96},
     }
-    if model.startswith("qwen3"):
-        body["think"] = False  # 판정은 빨라야 한다
+    if model.startswith(("qwen3", "nemotron")):
+        body["think"] = False  # 생각하는 모델은 생각을 끈다: 판정은 빨라야 한다
     req = urllib.request.Request(OLLAMA_URL, data=json.dumps(body).encode("utf-8"),
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
